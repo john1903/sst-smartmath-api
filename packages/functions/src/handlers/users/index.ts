@@ -23,6 +23,7 @@ import {
   notFound,
   ok,
   problem,
+  withErrorBoundary,
 } from "@smartmath/core/http";
 import { ddb } from "@smartmath/utils/dynamodb";
 import { presignedGetUrl, s3 } from "@smartmath/utils/s3";
@@ -42,16 +43,7 @@ function isMergePatch(headers: Record<string, string | undefined>): boolean {
   return ct.toLowerCase().startsWith("application/merge-patch+json");
 }
 
-// DynamoDB's marshaller throws on explicit `undefined` values (the shared
-// ddb client isn't configured with removeUndefinedValues) — strip them
-// before a Put/Update so clearing an optional field (e.g. avatar) works.
-function withoutUndefined<T extends object>(obj: T): T {
-  return Object.fromEntries(
-    Object.entries(obj).filter(([, v]) => v !== undefined),
-  ) as T;
-}
-
-export const get: Handler = async (event) => {
+export const get: Handler = withErrorBoundary(async (event) => {
   const { sub } = readClaims(event);
   const res = await ddb.send(
     new GetCommand({ TableName: Resource.Users.name, Key: { id: sub } }),
@@ -64,9 +56,9 @@ export const get: Handler = async (event) => {
     return internalError("Stored user data is malformed", BASE_PATH);
   }
   return ok(await toUserDto(parsed.data, presignAvatarUri));
-};
+});
 
-export const patch: Handler = async (event) => {
+export const patch: Handler = withErrorBoundary(async (event) => {
   const { sub } = readClaims(event);
   if (!isMergePatch(event.headers)) {
     return problem({
@@ -147,9 +139,6 @@ export const patch: Handler = async (event) => {
     updatedAt: now,
   });
 
-  // Track which TransactItem is which so a ConditionalCheckFailed can be
-  // attributed to the right cause (stale profile vs. a concurrently
-  // deleted/reassigned avatar file) instead of a generic conflict.
   type Kind = "user" | "avatarStillValid" | "deleteOldAvatar";
   const planned: { kind: Kind; item: NonNullable<TransactWriteCommandInput["TransactItems"]>[number] }[] = [
     {
@@ -157,7 +146,7 @@ export const patch: Handler = async (event) => {
       item: {
         Put: {
           TableName: Resource.Users.name,
-          Item: withoutUndefined(next),
+          Item: next,
           ConditionExpression: "attribute_exists(id) AND updatedAt = :prev",
           ExpressionAttributeValues: { ":prev": current.updatedAt },
         },
@@ -251,4 +240,4 @@ export const patch: Handler = async (event) => {
   }
 
   return ok(await toUserDto(next, presignAvatarUri));
-};
+});

@@ -1,6 +1,3 @@
-// Deployed stages inject the site's URL via SM_WEB_URL before `sst deploy`
-// (or set it once in Pulumi config). Without it, only local/postman callbacks
-// are registered — deployed sign-in fails with redirect_uri_mismatch until set.
 const webOrigin = process.env.SM_WEB_URL?.replace(/\/+$/, "");
 
 const callbackUrls = [

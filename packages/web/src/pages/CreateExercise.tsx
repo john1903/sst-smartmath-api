@@ -761,7 +761,6 @@ export function CreateExercise() {
           hydrateFromExercise(ex);
           setFiles([]);
         } catch {
-          // resync itself failed; keep the on-screen state so the user can retry
         }
       }
     } finally {

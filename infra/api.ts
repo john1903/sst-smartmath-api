@@ -13,8 +13,21 @@ import {
 
 const region = aws.getRegionOutput().name;
 
+const webOrigin = process.env.SM_WEB_URL?.replace(/\/+$/, "");
+if ($app.stage === "production" && !webOrigin) {
+  throw new Error(
+    "SM_WEB_URL must be set when deploying stage 'production' — without it, " +
+      "CORS allowOrigins is empty and the web panel loses all API access.",
+  );
+}
+
 export const api = new sst.aws.ApiGatewayV2("Api", {
-  cors: true,
+  cors: {
+    allowOrigins: [
+      ...($app.stage === "production" ? [] : ["http://localhost:5173"]),
+      ...(webOrigin ? [webOrigin] : []),
+    ],
+  },
 });
 
 const adminAuthorizer = api.addAuthorizer({
@@ -127,9 +140,13 @@ const routeGroups: RouteGroup[] = [
   {
     basePath: "/me/exercises",
     auth: "user",
-    link: [exercisesTable, answersTable, exerciseAnswerFilterIndexTable, bucket],
+    link: [exercisesTable, answersTable, bucket],
     routes: [
-      { method: "GET", handler: "me/exercises.list" },
+      {
+        method: "GET",
+        handler: "me/exercises.list",
+        link: [exerciseAnswerFilterIndexTable],
+      },
       { method: "GET", path: "/{id}", handler: "me/exercises.get" },
     ],
   },

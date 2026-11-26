@@ -35,7 +35,6 @@ export async function apiGet<T>(
       title = j.title ?? title;
       detail = j.detail;
     } catch {
-      /* not problem+json */
     }
     const err: ApiError = { status: res.status, title, detail };
     throw err;

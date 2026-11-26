@@ -15,6 +15,7 @@ import {
   notFound,
   ok,
   problem,
+  withErrorBoundary,
 } from "@smartmath/core/http";
 import {
   deleteIllustrations,
@@ -50,7 +51,7 @@ async function getExerciseItem(id: string): Promise<
   return { ok: true, item: parsed.data };
 }
 
-export const add: Handler = async (event) => {
+export const add: Handler = withErrorBoundary(async (event) => {
   const id = event.pathParameters?.id ?? "";
   if (!isMultipart(event.headers)) {
     return problem({
@@ -89,19 +90,20 @@ export const add: Handler = async (event) => {
   }
 
   const uploaded = await uploadIllustrations(id, files);
-  const next: ExerciseItem = {
+  const next: ExerciseItem = ExerciseItemSchema.parse({
     ...current.item,
     illustrations: [...current.item.illustrations, ...uploaded],
+    version: current.item.version + 1,
     updatedAt: new Date().toISOString(),
-  };
+  });
 
   try {
     await ddb.send(
       new PutCommand({
         TableName: Resource.Exercises.name,
         Item: next,
-        ConditionExpression: "attribute_exists(id) AND updatedAt = :prev",
-        ExpressionAttributeValues: { ":prev": current.item.updatedAt },
+        ConditionExpression: "attribute_exists(id) AND version = :prev",
+        ExpressionAttributeValues: { ":prev": current.item.version },
       }),
     );
   } catch (err: unknown) {
@@ -119,9 +121,9 @@ export const add: Handler = async (event) => {
   }
 
   return ok(await toExerciseAdminDto(next, presignIllustrationUri));
-};
+});
 
-export const remove: Handler = async (event) => {
+export const remove: Handler = withErrorBoundary(async (event) => {
   const id = event.pathParameters?.id ?? "";
   const illustrationId = event.pathParameters?.illustrationId ?? "";
   const instance = `/exercises/${id}/illustrations/${illustrationId}`;
@@ -132,21 +134,22 @@ export const remove: Handler = async (event) => {
   const target = current.item.illustrations.find((i) => i.id === illustrationId);
   if (!target) return notFound("Illustration", instance);
 
-  const next: ExerciseItem = {
+  const next: ExerciseItem = ExerciseItemSchema.parse({
     ...current.item,
     illustrations: current.item.illustrations.filter(
       (i) => i.id !== illustrationId,
     ),
+    version: current.item.version + 1,
     updatedAt: new Date().toISOString(),
-  };
+  });
 
   try {
     await ddb.send(
       new PutCommand({
         TableName: Resource.Exercises.name,
         Item: next,
-        ConditionExpression: "attribute_exists(id) AND updatedAt = :prev",
-        ExpressionAttributeValues: { ":prev": current.item.updatedAt },
+        ConditionExpression: "attribute_exists(id) AND version = :prev",
+        ExpressionAttributeValues: { ":prev": current.item.version },
       }),
     );
   } catch (err: unknown) {
@@ -177,4 +180,4 @@ export const remove: Handler = async (event) => {
     });
 
   return { statusCode: 204, headers: {}, body: "" };
-};
+});

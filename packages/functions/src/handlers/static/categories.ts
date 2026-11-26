@@ -16,6 +16,7 @@ import {
   invalidQueryParams,
   notFound,
   ok,
+  withErrorBoundary,
 } from "@smartmath/core/http";
 import {
   InvalidCursorError,
@@ -28,7 +29,7 @@ type Handler = (
   event: APIGatewayProxyEventV2WithJWTAuthorizer,
 ) => Promise<APIGatewayProxyResultV2>;
 
-export const list: Handler = async (event) => {
+export const list: Handler = withErrorBoundary(async (event) => {
   const lang = acceptLanguageFromHeaders(event.headers);
 
   const parsed = ListQuerySchema.safeParse(event.queryStringParameters ?? {});
@@ -63,9 +64,9 @@ export const list: Handler = async (event) => {
       ? encodeCursor(res.LastEvaluatedKey)
       : undefined,
   });
-};
+});
 
-export const get: Handler = async (event) => {
+export const get: Handler = withErrorBoundary(async (event) => {
   const lang = acceptLanguageFromHeaders(event.headers);
   const id = event.pathParameters?.id ?? "";
 
@@ -87,4 +88,4 @@ export const get: Handler = async (event) => {
     );
   }
   return ok(toCategoryDto(itemParse.data, lang));
-};
+});

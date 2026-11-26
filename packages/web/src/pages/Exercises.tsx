@@ -225,7 +225,6 @@ export function Exercises() {
     listCategories(accessToken)
       .then((p) => setCategories(p.items))
       .catch(() => {
-        /* filter still usable without it */
       });
   }, [accessToken, lang]);
 

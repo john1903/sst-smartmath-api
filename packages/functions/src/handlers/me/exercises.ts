@@ -28,6 +28,8 @@ import {
   invalidQueryParams,
   notFound,
   ok,
+  isDynamoValidationException,
+  withErrorBoundary,
 } from "@smartmath/core/http";
 import {
   InvalidCursorError,
@@ -154,7 +156,7 @@ async function batchGetExercises(exerciseIds: string[]): Promise<Map<string, Exe
   return byId;
 }
 
-export const list: Handler = async (event) => {
+export const list: Handler = withErrorBoundary(async (event) => {
   const { sub } = readClaims(event);
   const parsed = ListMyExercisesQuerySchema.safeParse(event.queryStringParameters ?? {});
   if (!parsed.success) return invalidQueryParams(parsed.error, BASE_PATH);
@@ -170,9 +172,6 @@ export const list: Handler = async (event) => {
     throw err;
   }
 
-  // Deliberate tradeoff: a filtered page here may come back with fewer than
-  // `limit` items alongside a nextCursor. We do not loop to fill the page —
-  // the client follows nextCursor until it's exhausted.
   if (feedbackStatus) {
     const filter = buildFilterIndexFilterExpression({
       query,
@@ -180,17 +179,23 @@ export const list: Handler = async (event) => {
       exerciseType,
       difficultyLevel,
     });
-    const res = await ddb.send(
-      new QueryCommand({
-        TableName: Resource.ExerciseAnswerFilterIndex.name,
-        IndexName: "byUserStatus",
-        KeyConditionExpression: "userId = :uid AND feedbackStatus = :fs",
-        FilterExpression: filter.expr,
-        ExpressionAttributeValues: { ":uid": sub, ":fs": feedbackStatus, ...filter.values },
-        Limit: limit,
-        ExclusiveStartKey: exclusiveStartKey,
-      }),
-    );
+    let res;
+    try {
+      res = await ddb.send(
+        new QueryCommand({
+          TableName: Resource.ExerciseAnswerFilterIndex.name,
+          IndexName: "byUserStatus",
+          KeyConditionExpression: "userId = :uid AND feedbackStatus = :fs",
+          FilterExpression: filter.expr,
+          ExpressionAttributeValues: { ":uid": sub, ":fs": feedbackStatus, ...filter.values },
+          Limit: limit,
+          ExclusiveStartKey: exclusiveStartKey,
+        }),
+      );
+    } catch (err) {
+      if (exclusiveStartKey && isDynamoValidationException(err)) return invalidCursor(BASE_PATH);
+      throw err;
+    }
 
     const indexRows: ExerciseAnswerFilterIndexItem[] = [];
     for (const raw of res.Items ?? []) {
@@ -200,8 +205,6 @@ export const list: Handler = async (event) => {
     }
     const exerciseIds = indexRows.map((r) => r.exerciseId);
 
-    // The index only tells us which exercise ids belong on this page; all
-    // displayed content comes from the live Exercises/Answers rows below.
     const [exercisesById, answersByExerciseId] = await Promise.all([
       batchGetExercises(exerciseIds),
       batchGetAnswers(sub, exerciseIds),
@@ -225,28 +228,34 @@ export const list: Handler = async (event) => {
   }
 
   const filter = buildExerciseFilterExpression({ query, exerciseType, difficultyLevel });
-  const res = await ddb.send(
-    categoryId
-      ? new QueryCommand({
-          TableName: Resource.Exercises.name,
-          IndexName: "byCategory",
-          KeyConditionExpression: "categoryId = :cid",
-          FilterExpression: filter.expr,
-          ExpressionAttributeValues: { ":cid": categoryId, ...filter.values },
-          Limit: limit,
-          ExclusiveStartKey: exclusiveStartKey,
-        })
-      : new QueryCommand({
-          TableName: Resource.Exercises.name,
-          IndexName: "all",
-          KeyConditionExpression: "entity = :e",
-          FilterExpression: filter.expr,
-          ExpressionAttributeValues: { ":e": EXERCISE_ENTITY, ...filter.values },
-          Limit: limit,
-          ExclusiveStartKey: exclusiveStartKey,
-          ScanIndexForward: false,
-        }),
-  );
+  let res;
+  try {
+    res = await ddb.send(
+      categoryId
+        ? new QueryCommand({
+            TableName: Resource.Exercises.name,
+            IndexName: "byCategory",
+            KeyConditionExpression: "categoryId = :cid",
+            FilterExpression: filter.expr,
+            ExpressionAttributeValues: { ":cid": categoryId, ...filter.values },
+            Limit: limit,
+            ExclusiveStartKey: exclusiveStartKey,
+          })
+        : new QueryCommand({
+            TableName: Resource.Exercises.name,
+            IndexName: "all",
+            KeyConditionExpression: "entity = :e",
+            FilterExpression: filter.expr,
+            ExpressionAttributeValues: { ":e": EXERCISE_ENTITY, ...filter.values },
+            Limit: limit,
+            ExclusiveStartKey: exclusiveStartKey,
+            ScanIndexForward: false,
+          }),
+    );
+  } catch (err) {
+    if (exclusiveStartKey && isDynamoValidationException(err)) return invalidCursor(BASE_PATH);
+    throw err;
+  }
 
   const exercises: ExerciseItem[] = [];
   for (const raw of res.Items ?? []) {
@@ -269,9 +278,9 @@ export const list: Handler = async (event) => {
     items,
     nextCursor: res.LastEvaluatedKey ? encodeCursor(res.LastEvaluatedKey) : undefined,
   });
-};
+});
 
-export const get: Handler = async (event) => {
+export const get: Handler = withErrorBoundary(async (event) => {
   const { sub } = readClaims(event);
   const id = event.pathParameters?.id ?? "";
   const lang = acceptLanguageFromHeaders(event.headers);
@@ -305,4 +314,4 @@ export const get: Handler = async (event) => {
     exercise: await toUserExerciseView(exercise, lang, presignIllustrationUri),
     ...(answer ? { answer: toAnswerDto(answer) } : {}),
   });
-};
+});

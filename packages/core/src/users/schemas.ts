@@ -17,8 +17,8 @@ export const UserItemSchema = z.object({
   firstName: z.string(),
   lastName: z.string(),
   avatar: StoredAvatarSchema.optional(),
-  createdAt: z.string(),
-  updatedAt: z.string(),
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
 });
 export interface UserItem extends z.infer<typeof UserItemSchema> {}
 

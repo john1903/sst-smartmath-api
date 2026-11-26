@@ -46,14 +46,6 @@ export function forbidden(
   });
 }
 
-export function unauthorized(instance?: string): APIGatewayProxyResultV2 {
-  return problem({
-    status: 401,
-    title: "Unauthorized",
-    instance,
-  });
-}
-
 export function badRequest(
   error: ZodError,
   instance?: string,
@@ -114,4 +106,26 @@ export function invalidQueryParams(
       message: i.message,
     })),
   });
+}
+
+export function isDynamoValidationException(err: unknown): boolean {
+  return (
+    !!err &&
+    typeof err === "object" &&
+    "name" in err &&
+    (err as { name?: string }).name === "ValidationException"
+  );
+}
+
+export function withErrorBoundary<E extends { rawPath?: string }>(
+  handler: (event: E) => Promise<APIGatewayProxyResultV2>,
+): (event: E) => Promise<APIGatewayProxyResultV2> {
+  return async (event) => {
+    try {
+      return await handler(event);
+    } catch (err) {
+      console.error("Unhandled handler error", err);
+      return internalError(undefined, event.rawPath);
+    }
+  };
 }

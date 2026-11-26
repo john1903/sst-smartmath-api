@@ -37,9 +37,6 @@ userManager.events.addSilentRenewError((err) => {
   console.warn("Silent token renewal failed", err);
 });
 
-// Cognito's Hosted-UI /logout endpoint uses non-standard params
-// (client_id + logout_uri), not the OIDC-standard ones oidc-client-ts sends
-// via signoutRedirect(). Build the URL by hand.
 export function cognitoLogoutUrl(): string {
   const params = new URLSearchParams({
     client_id: CLIENT_ID,

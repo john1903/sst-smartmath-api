@@ -17,7 +17,7 @@ export const FileItemSchema = z.object({
   fileName: z.string().min(1).max(255),
   mimeType: z.string().min(1).max(127),
   s3Key: z.string().min(1),
-  createdAt: z.string(),
+  createdAt: z.string().datetime(),
 });
 export interface FileItem extends z.infer<typeof FileItemSchema> {}
 

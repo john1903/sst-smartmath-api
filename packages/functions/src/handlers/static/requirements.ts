@@ -17,6 +17,7 @@ import {
   invalidQueryParams,
   notFound,
   ok,
+  withErrorBoundary,
 } from "@smartmath/core/http";
 import {
   InvalidCursorError,
@@ -33,7 +34,7 @@ const ListRequirementsQuerySchema = ListQuerySchema.extend({
   categoryId: z.string().min(1).max(128).optional(),
 });
 
-export const list: Handler = async (event) => {
+export const list: Handler = withErrorBoundary(async (event) => {
   const lang = acceptLanguageFromHeaders(event.headers);
 
   const parsed = ListRequirementsQuerySchema.safeParse(
@@ -85,9 +86,9 @@ export const list: Handler = async (event) => {
       ? encodeCursor(res.LastEvaluatedKey)
       : undefined,
   });
-};
+});
 
-export const get: Handler = async (event) => {
+export const get: Handler = withErrorBoundary(async (event) => {
   const lang = acceptLanguageFromHeaders(event.headers);
   const id = event.pathParameters?.id ?? "";
 
@@ -109,4 +110,4 @@ export const get: Handler = async (event) => {
     );
   }
   return ok(toRequirementDto(itemParse.data, lang));
-};
+});

@@ -14,6 +14,7 @@
   "dependencies": {
     "@types/accept-language-parser": "^1.5.8",
     "accept-language-parser": "^1.5.0",
+    "iso8601-duration": "^2.2.0",
     "sst": "*",
     "zod": "^3"
   },

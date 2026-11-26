@@ -10,8 +10,11 @@ export function readClaims(
   event: APIGatewayProxyEventV2WithJWTAuthorizer,
 ): CallerClaims {
   const claims = event.requestContext.authorizer.jwt.claims;
+  if (typeof claims.sub !== "string" || !claims.sub) {
+    throw new Error("JWT claims missing sub — authorizer misconfigured?");
+  }
   return {
-    sub: String(claims.sub ?? ""),
+    sub: claims.sub,
     email:
       typeof claims.email === "string" ? (claims.email as string) : undefined,
     name:

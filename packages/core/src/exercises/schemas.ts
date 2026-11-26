@@ -27,44 +27,44 @@ export type DifficultyLevel = z.infer<typeof DifficultyLevelSchema>;
 const OptionsMap = z.record(z.string().min(1).max(4), z.string().min(1));
 const StatementsMap = z.record(z.string().min(1).max(4), z.string().min(1));
 
-const TranslationBase = z.object({
+const ExerciseLocaleBaseSchema = z.object({
   languageCode: LanguageCodeSchema,
   title: z.string().min(1).max(255),
   description: z.string().min(1).max(2048),
 });
 
-export const TranslationSingleChoiceSchema = TranslationBase.extend({
+export const SingleChoiceLocaleSchema = ExerciseLocaleBaseSchema.extend({
   options: OptionsMap,
   solution: z.string().min(1),
 }).strict();
 
-export const TranslationMultipleChoiceSchema = TranslationBase.extend({
+export const MultipleChoiceLocaleSchema = ExerciseLocaleBaseSchema.extend({
   options: OptionsMap,
   solution: z.array(z.string().min(1)).min(1),
 }).strict();
 
-export const TranslationTrueFalseSchema = TranslationBase.extend({
+export const TrueFalseLocaleSchema = ExerciseLocaleBaseSchema.extend({
   statements: StatementsMap,
   solution: z.record(z.string().min(1).max(4), z.boolean()),
 }).strict();
 
-export const TranslationMatchingSchema = TranslationBase.extend({
+export const MatchingLocaleSchema = ExerciseLocaleBaseSchema.extend({
   optionsRowFirst: OptionsMap,
   optionsRowSecond: OptionsMap,
   solution: z.record(z.string().min(1).max(4), z.number().int()),
 }).strict();
 
-export const TranslationOpenEndedSchema = TranslationBase.extend({
+export const OpenEndedLocaleSchema = ExerciseLocaleBaseSchema.extend({
   solution: z.string().min(1).max(2048),
   steps: z.array(z.string().min(1)).min(1),
 }).strict();
 
 const TranslationSchemaByType = {
-  singleChoice: TranslationSingleChoiceSchema,
-  multipleChoice: TranslationMultipleChoiceSchema,
-  trueFalse: TranslationTrueFalseSchema,
-  matching: TranslationMatchingSchema,
-  openEnded: TranslationOpenEndedSchema,
+  singleChoice: SingleChoiceLocaleSchema,
+  multipleChoice: MultipleChoiceLocaleSchema,
+  trueFalse: TrueFalseLocaleSchema,
+  matching: MatchingLocaleSchema,
+  openEnded: OpenEndedLocaleSchema,
 } as const;
 
 export function parseTranslationsForType(
@@ -100,7 +100,7 @@ export function validateTranslationInvariants(
     const prefix = `translations[${i}]`;
     switch (exerciseType) {
       case "singleChoice": {
-        const tt = t as z.infer<typeof TranslationSingleChoiceSchema>;
+        const tt = t as z.infer<typeof SingleChoiceLocaleSchema>;
         if (!Object.keys(tt.options).includes(tt.solution)) {
           errors.push({
             field: `${prefix}.solution`,
@@ -110,7 +110,7 @@ export function validateTranslationInvariants(
         break;
       }
       case "multipleChoice": {
-        const tt = t as z.infer<typeof TranslationMultipleChoiceSchema>;
+        const tt = t as z.infer<typeof MultipleChoiceLocaleSchema>;
         if (new Set(tt.solution).size !== tt.solution.length) {
           errors.push({
             field: `${prefix}.solution`,
@@ -126,21 +126,25 @@ export function validateTranslationInvariants(
         break;
       }
       case "trueFalse": {
-        const tt = t as z.infer<typeof TranslationTrueFalseSchema>;
-        if (
-          !Object.keys(tt.solution).every((k) =>
-            Object.keys(tt.statements).includes(k),
-          )
-        ) {
+        const tt = t as z.infer<typeof TrueFalseLocaleSchema>;
+        const statementKeys = Object.keys(tt.statements);
+        const solutionKeys = Object.keys(tt.solution);
+        if (!solutionKeys.every((k) => statementKeys.includes(k))) {
           errors.push({
             field: `${prefix}.solution`,
             message: "solution keys must all appear in statements",
           });
         }
+        if (!statementKeys.every((k) => solutionKeys.includes(k))) {
+          errors.push({
+            field: `${prefix}.solution`,
+            message: "every statement must have a solution entry",
+          });
+        }
         break;
       }
       case "matching": {
-        const tt = t as z.infer<typeof TranslationMatchingSchema>;
+        const tt = t as z.infer<typeof MatchingLocaleSchema>;
         if (
           !Object.keys(tt.solution).every((k) =>
             Object.keys(tt.optionsRowFirst).includes(k),
@@ -151,6 +155,17 @@ export function validateTranslationInvariants(
             message: "solution keys must all appear in optionsRowFirst",
           });
         }
+        const secondRowKeys = Object.keys(tt.optionsRowSecond);
+        if (
+          !Object.values(tt.solution).every((v) =>
+            secondRowKeys.includes(String(v)),
+          )
+        ) {
+          errors.push({
+            field: `${prefix}.solution`,
+            message: "solution values must all be keys in optionsRowSecond",
+          });
+        }
         break;
       }
     }
@@ -159,19 +174,21 @@ export function validateTranslationInvariants(
 }
 
 export const ExerciseTranslationSchema = z.union([
-  TranslationSingleChoiceSchema,
-  TranslationMultipleChoiceSchema,
-  TranslationTrueFalseSchema,
-  TranslationMatchingSchema,
-  TranslationOpenEndedSchema,
+  SingleChoiceLocaleSchema,
+  MultipleChoiceLocaleSchema,
+  TrueFalseLocaleSchema,
+  MatchingLocaleSchema,
+  OpenEndedLocaleSchema,
 ]);
 export type ExerciseTranslation = z.infer<typeof ExerciseTranslationSchema>;
 
 const IdString = z.string().min(1).max(128);
 
+const MAX_DETAILED_REQUIREMENT_IDS = 99;
+
 const CreateExerciseBaseSchema = z.object({
   categoryId: IdString,
-  detailedRequirementIds: z.array(IdString).min(1),
+  detailedRequirementIds: z.array(IdString).min(1).max(MAX_DETAILED_REQUIREMENT_IDS),
   exerciseType: ExerciseTypeSchema,
   difficultyLevel: DifficultyLevelSchema,
   maxPoints: z.number().positive(),
@@ -222,7 +239,7 @@ function runRequestInvariants(
 export const UpdateExerciseRequestSchema = z
   .object({
     categoryId: IdString,
-    detailedRequirementIds: z.array(IdString).min(1),
+    detailedRequirementIds: z.array(IdString).min(1).max(MAX_DETAILED_REQUIREMENT_IDS),
     difficultyLevel: DifficultyLevelSchema,
     maxPoints: z.number().positive(),
     translations: z.array(z.unknown()).min(1),
@@ -244,11 +261,13 @@ export const ExerciseItemSchema = z.object({
   detailedRequirementIds: z.array(IdString).min(1),
   detailedRequirementTranslations: z.record(IdString, StoredTranslationsSchema),
   illustrations: z.array(StoredIllustrationSchema).default([]),
-  translations: z.record(LanguageCodeSchema, z.unknown()),
+  translations: z
+    .record(LanguageCodeSchema, z.unknown())
+    .refine((t) => Object.keys(t).length > 0, "must have at least one translation"),
   titleSearchable: z.string(),
   version: z.number().int().positive().default(1),
-  createdAt: z.string(),
-  updatedAt: z.string(),
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
 });
 export interface ExerciseItem extends z.infer<typeof ExerciseItemSchema> {}
 

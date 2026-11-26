@@ -32,6 +32,8 @@ import {
   notFound,
   ok,
   problem,
+  isDynamoValidationException,
+  withErrorBoundary,
 } from "@smartmath/core/http";
 import {
   InvalidCursorError,
@@ -46,10 +48,6 @@ import {
   type Handler,
 } from "./shared";
 
-// SECURITY INVARIANT: every route in this file is attached to the ADMIN Cognito
-// authorizer in infra/api.ts. Any authenticated caller = an admin. If a future
-// change removes the authorizer, opens the admin pool to self-signup, or adds
-// a broader authorizer, add an explicit group / pool-issuer check here first.
 const BASE_PATH = "/exercises";
 const instanceFor = (id?: string) =>
   id ? `${BASE_PATH}/${id}` : BASE_PATH;
@@ -86,7 +84,7 @@ function buildFilterExpression(filters: {
   };
 }
 
-export const list: Handler = async (event) => {
+export const list: Handler = withErrorBoundary(async (event) => {
   const parsed = ListExercisesQuerySchema.safeParse(
     event.queryStringParameters ?? {},
   );
@@ -104,31 +102,37 @@ export const list: Handler = async (event) => {
 
   const filter = buildFilterExpression({ query, exerciseType, difficultyLevel });
 
-  const res = await ddb.send(
-    categoryId
-      ? new QueryCommand({
-          TableName: Resource.Exercises.name,
-          IndexName: "byCategory",
-          KeyConditionExpression: "categoryId = :cid",
-          FilterExpression: filter.expr,
-          ExpressionAttributeValues: { ":cid": categoryId, ...filter.values },
-          Limit: limit,
-          ExclusiveStartKey: exclusiveStartKey,
-        })
-      : new QueryCommand({
-          TableName: Resource.Exercises.name,
-          IndexName: "all",
-          KeyConditionExpression: "entity = :e",
-          FilterExpression: filter.expr,
-          ExpressionAttributeValues: {
-            ":e": EXERCISE_ENTITY,
-            ...filter.values,
-          },
-          Limit: limit,
-          ExclusiveStartKey: exclusiveStartKey,
-          ScanIndexForward: false,
-        }),
-  );
+  let res;
+  try {
+    res = await ddb.send(
+      categoryId
+        ? new QueryCommand({
+            TableName: Resource.Exercises.name,
+            IndexName: "byCategory",
+            KeyConditionExpression: "categoryId = :cid",
+            FilterExpression: filter.expr,
+            ExpressionAttributeValues: { ":cid": categoryId, ...filter.values },
+            Limit: limit,
+            ExclusiveStartKey: exclusiveStartKey,
+          })
+        : new QueryCommand({
+            TableName: Resource.Exercises.name,
+            IndexName: "all",
+            KeyConditionExpression: "entity = :e",
+            FilterExpression: filter.expr,
+            ExpressionAttributeValues: {
+              ":e": EXERCISE_ENTITY,
+              ...filter.values,
+            },
+            Limit: limit,
+            ExclusiveStartKey: exclusiveStartKey,
+            ScanIndexForward: false,
+          }),
+    );
+  } catch (err) {
+    if (exclusiveStartKey && isDynamoValidationException(err)) return invalidCursor(BASE_PATH);
+    throw err;
+  }
 
   const collected: ExerciseItem[] = [];
   for (const raw of res.Items ?? []) {
@@ -152,9 +156,9 @@ export const list: Handler = async (event) => {
       ? encodeCursor(res.LastEvaluatedKey)
       : undefined,
   });
-};
+});
 
-export const get: Handler = async (event) => {
+export const get: Handler = withErrorBoundary(async (event) => {
   const id = event.pathParameters?.id ?? "";
   const res = await ddb.send(
     new GetCommand({ TableName: Resource.Exercises.name, Key: { id } }),
@@ -167,9 +171,9 @@ export const get: Handler = async (event) => {
     return internalError("Stored exercise data is malformed", instanceFor(id));
   }
   return ok(await toExerciseAdminDto(parsed.data, presignIllustrationUri));
-};
+});
 
-export const create: Handler = async (event) => {
+export const create: Handler = withErrorBoundary(async (event) => {
   let body: unknown;
   try {
     body = JSON.parse(event.body ?? "");
@@ -242,7 +246,7 @@ export const create: Handler = async (event) => {
     translationsMap[languageCode] = payload;
   }
 
-  const item: ExerciseItem = {
+  const item: ExerciseItem = ExerciseItemSchema.parse({
     id,
     entity: EXERCISE_ENTITY,
     exerciseType: req.exerciseType,
@@ -258,7 +262,7 @@ export const create: Handler = async (event) => {
     version: 1,
     createdAt: now,
     updatedAt: now,
-  };
+  });
 
   await ddb.send(
     new PutCommand({
@@ -276,7 +280,7 @@ export const create: Handler = async (event) => {
     },
     body: JSON.stringify(await toExerciseAdminDto(item, presignIllustrationUri)),
   };
-};
+});
 
 function isMergePatch(headers: Record<string, string | undefined>): boolean {
   const ct =
@@ -284,7 +288,7 @@ function isMergePatch(headers: Record<string, string | undefined>): boolean {
   return ct.toLowerCase().startsWith("application/merge-patch+json");
 }
 
-export const patch: Handler = async (event) => {
+export const patch: Handler = withErrorBoundary(async (event) => {
   const id = event.pathParameters?.id ?? "";
   if (!isMergePatch(event.headers)) {
     return problem({
@@ -403,7 +407,7 @@ export const patch: Handler = async (event) => {
   }
 
   const now = new Date().toISOString();
-  const next: ExerciseItem = {
+  const next: ExerciseItem = ExerciseItemSchema.parse({
     ...current,
     categoryId: nextCategoryId,
     categoryTranslations,
@@ -415,7 +419,7 @@ export const patch: Handler = async (event) => {
     titleSearchable,
     version: current.version + 1,
     updatedAt: now,
-  };
+  });
 
   try {
     await ddb.send(
@@ -426,8 +430,8 @@ export const patch: Handler = async (event) => {
               TableName: Resource.Exercises.name,
               Item: next,
               ConditionExpression:
-                "attribute_exists(id) AND updatedAt = :prev",
-              ExpressionAttributeValues: { ":prev": current.updatedAt },
+                "attribute_exists(id) AND version = :prev",
+              ExpressionAttributeValues: { ":prev": current.version },
             },
           },
         ],
@@ -454,9 +458,9 @@ export const patch: Handler = async (event) => {
   }
 
   return ok(await toExerciseAdminDto(next, presignIllustrationUri));
-};
+});
 
-export const remove: Handler = async (event) => {
+export const remove: Handler = withErrorBoundary(async (event) => {
   const id = event.pathParameters?.id ?? "";
   const res = await ddb.send(
     new DeleteCommand({
@@ -485,4 +489,4 @@ export const remove: Handler = async (event) => {
   }
 
   return { statusCode: 204, headers: {}, body: "" };
-};
+});

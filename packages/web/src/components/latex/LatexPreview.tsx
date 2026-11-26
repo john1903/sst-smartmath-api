@@ -74,7 +74,6 @@ export function LatexPreview({ value }: { value: string }) {
   return (
     <div
       className="latex-preview"
-      // KaTeX-generated markup is sanitised by KaTeX itself.
       dangerouslySetInnerHTML={{ __html: html }}
     />
   );

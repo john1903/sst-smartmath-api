@@ -8,11 +8,6 @@ export const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 
 const DDB_BATCH_LIMIT = 25;
 
-// Bulk-put items into a table by chunking into DynamoDB's 25-item batch limit.
-// No ConditionExpression, no UnprocessedItems retry — use only for immutable seeds
-// with deterministic IDs, where re-running the migration is a safe no-op.
-// Throws if DynamoDB returns UnprocessedItems so the migration fails loudly and
-// can be re-run rather than silently dropping writes.
 export async function batchPutAll(
   tableName: string,
   items: Record<string, unknown>[],

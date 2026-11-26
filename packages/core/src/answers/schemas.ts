@@ -1,3 +1,4 @@
+import { pattern as iso8601DurationPattern } from "iso8601-duration";
 import { z } from "zod";
 
 export const FeedbackStatusSchema = z.enum([
@@ -6,23 +7,20 @@ export const FeedbackStatusSchema = z.enum([
   "incorrect",
   "failed",
   "completed",
-  "incomplete",
 ]);
 export type FeedbackStatus = z.infer<typeof FeedbackStatusSchema>;
 
 const IdString = z.string().min(1).max(128);
 
-// ISO 8601 duration, e.g. "PT1M30S". Mirrors the `duration` format used by
-// the OpenAPI contract for completionTime.
+const anchoredIso8601DurationPattern = new RegExp(
+  `^${iso8601DurationPattern.source}$`,
+);
+
 const DurationSchema = z
   .string()
-  .regex(
-    /^P(?!$)(\d+Y)?(\d+M)?(\d+W)?(\d+D)?(T(?=\d)(\d+H)?(\d+M)?(\d+(\.\d+)?S)?)?$/,
-    "must be an ISO 8601 duration",
-  );
+  .regex(anchoredIso8601DurationPattern, "must be an ISO 8601 duration")
+  .refine((v) => /\d/.test(v), "must be an ISO 8601 duration");
 
-// Snapshot of the submitted answer plus the solution at grading time (except
-// openEnded, which is graded asynchronously elsewhere).
 export const AnswerPayloadSchema = z.discriminatedUnion("exerciseType", [
   z.object({
     exerciseType: z.literal("singleChoice"),
@@ -59,7 +57,7 @@ export const AnswerItemSchema = z.object({
   id: IdString,
   feedbackStatus: FeedbackStatusSchema,
   points: z.number().min(0),
-  submittedAt: z.string(),
+  submittedAt: z.string().datetime(),
   completionTime: DurationSchema,
   answerPayload: AnswerPayloadSchema,
   version: z.number().int().positive(),

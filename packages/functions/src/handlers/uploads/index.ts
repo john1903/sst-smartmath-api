@@ -17,13 +17,12 @@ import {
   FileItemSchema,
   toFileDto,
   type FileCategory,
-  type FileItem,
 } from "@smartmath/core/files";
 import {
   forbidden,
   notFound,
   problem,
-  unauthorized,
+  withErrorBoundary,
 } from "@smartmath/core/http";
 import { ddb } from "@smartmath/utils/dynamodb";
 import { newId } from "@smartmath/utils/id";
@@ -122,9 +121,8 @@ function parseMultipart(
   });
 }
 
-export const upload: Handler = async (event) => {
+export const upload: Handler = withErrorBoundary(async (event) => {
   const claims = readClaims(event);
-  if (!claims.sub) return unauthorized(BASE_PATH);
 
   let parsed: ParsedUpload;
   try {
@@ -155,6 +153,25 @@ export const upload: Handler = async (event) => {
   const s3Key = `files/${id}/${parsed.fileName}`;
   const now = new Date().toISOString();
 
+  const itemParsed = FileItemSchema.safeParse({
+    id,
+    ownerSub: claims.sub,
+    category: parsed.category,
+    fileName: parsed.fileName,
+    mimeType: parsed.mimeType,
+    s3Key,
+    createdAt: now,
+  });
+  if (!itemParsed.success) {
+    return problem({
+      status: 400,
+      title: "Invalid upload",
+      detail: itemParsed.error.issues.map((i) => i.message).join("; "),
+      instance: BASE_PATH,
+    });
+  }
+  const item = itemParsed.data;
+
   await s3.send(
     new PutObjectCommand({
       Bucket: Resource.Uploads.name,
@@ -163,16 +180,6 @@ export const upload: Handler = async (event) => {
       ContentType: parsed.mimeType,
     }),
   );
-
-  const item: FileItem = {
-    id,
-    ownerSub: claims.sub,
-    category: parsed.category,
-    fileName: parsed.fileName,
-    mimeType: parsed.mimeType,
-    s3Key,
-    createdAt: now,
-  };
 
   try {
     await ddb.send(
@@ -208,12 +215,11 @@ export const upload: Handler = async (event) => {
     },
     body: JSON.stringify(toFileDto(item, uri)),
   };
-};
+});
 
-export const remove: Handler = async (event) => {
+export const remove: Handler = withErrorBoundary(async (event) => {
   const id = event.pathParameters?.id ?? "";
   const claims = readClaims(event);
-  if (!claims.sub) return unauthorized(instanceFor(id));
 
   const res = await ddb.send(
     new GetCommand({ TableName: Resource.Files.name, Key: { id } }),
@@ -263,5 +269,5 @@ export const remove: Handler = async (event) => {
     });
 
   return { statusCode: 204, headers: {}, body: "" };
-};
+});
 

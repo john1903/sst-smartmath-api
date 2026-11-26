@@ -9,7 +9,7 @@ export type ExerciseType =
 
 export type DifficultyLevel = "easy" | "medium" | "hard";
 
-export interface ExerciseTranslationBase {
+export interface ExerciseLocaleBase {
   languageCode: string;
   title: string;
   description: string;
@@ -23,7 +23,7 @@ export interface ExerciseAdmin {
   categoryId: string;
   detailedRequirementIds: string[];
   illustrations?: { id: string; fileName?: string; uri: string; mimeType: string }[];
-  translations: (ExerciseTranslationBase & Record<string, unknown>)[];
+  translations: (ExerciseLocaleBase & Record<string, unknown>)[];
 }
 
 export interface Page<T> {
@@ -85,7 +85,6 @@ export async function deleteExercise(
       title = j.title ?? title;
       detail = j.detail;
     } catch {
-      /* not problem+json */
     }
     throw { status: res.status, title, detail };
   }
@@ -109,7 +108,6 @@ async function throwIfBad(res: Response): Promise<void> {
     title = j.title ?? title;
     detail = j.detail;
   } catch {
-    /* not problem+json */
   }
   throw { status: res.status, title, detail };
 }
