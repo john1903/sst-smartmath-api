@@ -1,5 +1,7 @@
 import { adminPool, adminPoolClient } from "./authAdmin";
+import { alertsTopic } from "./alerts";
 import { userPool, userPoolClient } from "./authUser";
+import { apiThrottle } from "./throttling";
 import {
   answersTable,
   bucket,
@@ -28,6 +30,31 @@ export const api = new sst.aws.ApiGatewayV2("Api", {
       ...(webOrigin ? [webOrigin] : []),
     ],
   },
+  transform: {
+    stage: {
+      defaultRouteSettings: apiThrottle.enabled
+        ? {
+            throttlingBurstLimit: apiThrottle.burstLimit,
+            throttlingRateLimit: apiThrottle.rateLimit,
+          }
+        : undefined,
+    },
+  },
+});
+
+new aws.cloudwatch.MetricAlarm("ApiNearThrottleLimit", {
+  namespace: "AWS/ApiGateway",
+  metricName: "Count",
+  dimensions: { ApiId: api.nodes.api.id, Stage: "$default" },
+  statistic: "Sum",
+  period: 60,
+  evaluationPeriods: 1,
+  comparisonOperator: "GreaterThanThreshold",
+  threshold: apiThrottle.rateLimit * 60 * 0.8,
+  treatMissingData: "notBreaching",
+  alarmActions: [alertsTopic.arn],
+  alarmDescription:
+    "API request volume is approaching the configured throttle limit.",
 });
 
 const adminAuthorizer = api.addAuthorizer({
@@ -46,7 +73,25 @@ const userAuthorizer = api.addAuthorizer({
   },
 });
 
-type RouteAuth = false | "admin" | "user";
+const anyAuthorizer = api.addAuthorizer({
+  name: "anyCognitoPool",
+  lambda: {
+    function: {
+      handler: "packages/functions/src/authorizers/anyCognitoPool.handler",
+      environment: {
+        COGNITO_ADMIN_POOL_ID: adminPool.id,
+        COGNITO_ADMIN_CLIENT_ID: adminPoolClient.id,
+        COGNITO_USER_POOL_ID: userPool.id,
+        COGNITO_USER_CLIENT_ID: userPoolClient.id,
+      },
+    },
+    payload: "2.0",
+    response: "simple",
+    ttl: "5 minutes",
+  },
+});
+
+type RouteAuth = false | "admin" | "user" | "any";
 
 interface Route {
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -69,13 +114,15 @@ function buildRouteOptions(auth: RouteAuth | undefined) {
   if (auth === false) return undefined;
   if (auth === "user")
     return { auth: { jwt: { authorizer: userAuthorizer.id } } };
+  if (auth === "any")
+    return { auth: { lambda: anyAuthorizer.id } };
   return { auth: { jwt: { authorizer: adminAuthorizer.id } } };
 }
 
 const routeGroups: RouteGroup[] = [
   {
     basePath: "/static/categories",
-    auth: "admin",
+    auth: "any",
     link: [categoriesTable],
     routes: [
       { method: "GET", handler: "static/categories.list" },
@@ -84,7 +131,7 @@ const routeGroups: RouteGroup[] = [
   },
   {
     basePath: "/static/requirements",
-    auth: "admin",
+    auth: "any",
     link: [requirementsTable],
     routes: [
       { method: "GET", handler: "static/requirements.list" },

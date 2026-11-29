@@ -10,6 +10,7 @@
     "typescript": "^5"
   },
   "dependencies": {
+    "@aws-sdk/client-ssm": "^3.1179.0",
     "sst": "^3"
   }
 }
