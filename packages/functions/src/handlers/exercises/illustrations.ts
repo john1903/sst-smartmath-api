@@ -19,7 +19,9 @@ import {
 } from "@smartmath/core/http";
 import {
   deleteIllustrations,
+  isConditionFailed,
   isMultipart,
+  MAX_ILLUSTRATIONS,
   parseMultipartFiles,
   presignIllustrationUri,
   uploadIllustrations,
@@ -89,6 +91,15 @@ export const add: Handler = withErrorBoundary(async (event) => {
     });
   }
 
+  if (current.item.illustrations.length + files.length > MAX_ILLUSTRATIONS) {
+    return problem({
+      status: 409,
+      title: "Too many illustrations",
+      detail: `An exercise may have at most ${MAX_ILLUSTRATIONS} illustrations; it already has ${current.item.illustrations.length}.`,
+      instance: instanceForExercise(id),
+    });
+  }
+
   const uploaded = await uploadIllustrations(id, files);
   const next: ExerciseItem = ExerciseItemSchema.parse({
     ...current.item,
@@ -108,8 +119,7 @@ export const add: Handler = withErrorBoundary(async (event) => {
     );
   } catch (err: unknown) {
     await deleteIllustrations(uploaded);
-    const name = (err as { name?: string } | null)?.name;
-    if (name === "ConditionalCheckFailedException") {
+    if (isConditionFailed(err)) {
       return problem({
         status: 409,
         title: "Conflict",
@@ -153,8 +163,7 @@ export const remove: Handler = withErrorBoundary(async (event) => {
       }),
     );
   } catch (err: unknown) {
-    const name = (err as { name?: string } | null)?.name;
-    if (name === "ConditionalCheckFailedException") {
+    if (isConditionFailed(err)) {
       return problem({
         status: 409,
         title: "Conflict",

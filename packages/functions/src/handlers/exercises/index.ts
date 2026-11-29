@@ -3,7 +3,6 @@ import {
   GetCommand,
   PutCommand,
   QueryCommand,
-  TransactWriteCommand,
 } from "@aws-sdk/lib-dynamodb";
 import { Resource } from "sst";
 import { z } from "zod";
@@ -42,8 +41,10 @@ import {
   encodeCursor,
 } from "@smartmath/core/pagination";
 import {
+  buildExerciseFilterExpression,
   deleteIllustrations,
   denormalizeReferences,
+  isConditionFailed,
   presignIllustrationUri,
   type Handler,
 } from "./shared";
@@ -58,31 +59,6 @@ const ListExercisesQuerySchema = ListQuerySchema.extend({
   exerciseType: ExerciseTypeSchema.optional(),
   difficultyLevel: DifficultyLevelSchema.optional(),
 });
-
-function buildFilterExpression(filters: {
-  query?: string;
-  exerciseType?: string;
-  difficultyLevel?: string;
-}): { expr?: string; values: Record<string, unknown> } {
-  const clauses: string[] = [];
-  const values: Record<string, unknown> = {};
-  if (filters.query) {
-    clauses.push("contains(titleSearchable, :q)");
-    values[":q"] = filters.query.toLowerCase();
-  }
-  if (filters.exerciseType) {
-    clauses.push("exerciseType = :et");
-    values[":et"] = filters.exerciseType;
-  }
-  if (filters.difficultyLevel) {
-    clauses.push("difficultyLevel = :dl");
-    values[":dl"] = filters.difficultyLevel;
-  }
-  return {
-    expr: clauses.length ? clauses.join(" AND ") : undefined,
-    values,
-  };
-}
 
 export const list: Handler = withErrorBoundary(async (event) => {
   const parsed = ListExercisesQuerySchema.safeParse(
@@ -100,7 +76,7 @@ export const list: Handler = withErrorBoundary(async (event) => {
     throw err;
   }
 
-  const filter = buildFilterExpression({ query, exerciseType, difficultyLevel });
+  const filter = buildExerciseFilterExpression({ query, exerciseType, difficultyLevel });
 
   let res;
   try {
@@ -423,29 +399,15 @@ export const patch: Handler = withErrorBoundary(async (event) => {
 
   try {
     await ddb.send(
-      new TransactWriteCommand({
-        TransactItems: [
-          {
-            Put: {
-              TableName: Resource.Exercises.name,
-              Item: next,
-              ConditionExpression:
-                "attribute_exists(id) AND version = :prev",
-              ExpressionAttributeValues: { ":prev": current.version },
-            },
-          },
-        ],
+      new PutCommand({
+        TableName: Resource.Exercises.name,
+        Item: next,
+        ConditionExpression: "attribute_exists(id) AND version = :prev",
+        ExpressionAttributeValues: { ":prev": current.version },
       }),
     );
   } catch (err: unknown) {
-    const name = (err as { name?: string } | null)?.name;
-    const reasons = (err as { CancellationReasons?: { Code?: string }[] } | null)
-      ?.CancellationReasons;
-    const conditionFailed =
-      name === "ConditionalCheckFailedException" ||
-      (name === "TransactionCanceledException" &&
-        reasons?.some((r) => r.Code === "ConditionalCheckFailed"));
-    if (conditionFailed) {
+    if (isConditionFailed(err)) {
       return problem({
         status: 409,
         title: "Conflict",

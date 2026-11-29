@@ -1,7 +1,8 @@
-import { BatchGetCommand, GetCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
+import { GetCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
 import { Resource } from "sst";
 import { z } from "zod";
 import { ddb } from "@smartmath/utils/dynamodb";
+import { batchGetAll } from "@smartmath/utils/dynamodbBatchGet";
 import { readClaims } from "@smartmath/core/auth";
 import {
   AnswerItemSchema,
@@ -37,7 +38,11 @@ import {
   decodeCursor,
   encodeCursor,
 } from "@smartmath/core/pagination";
-import { presignIllustrationUri, type Handler } from "../exercises/shared";
+import {
+  buildExerciseFilterExpression,
+  presignIllustrationUri,
+  type Handler,
+} from "../exercises/shared";
 
 const BASE_PATH = "/me/exercises";
 const instanceFor = (id: string) => `${BASE_PATH}/${id}`;
@@ -50,55 +55,6 @@ const ListMyExercisesQuerySchema = ListQuerySchema.extend({
   feedbackStatus: FeedbackStatusSchema.optional(),
 });
 
-function buildExerciseFilterExpression(filters: {
-  query?: string;
-  exerciseType?: string;
-  difficultyLevel?: string;
-}): { expr?: string; values: Record<string, unknown> } {
-  const clauses: string[] = [];
-  const values: Record<string, unknown> = {};
-  if (filters.query) {
-    clauses.push("contains(titleSearchable, :q)");
-    values[":q"] = filters.query.toLowerCase();
-  }
-  if (filters.exerciseType) {
-    clauses.push("exerciseType = :et");
-    values[":et"] = filters.exerciseType;
-  }
-  if (filters.difficultyLevel) {
-    clauses.push("difficultyLevel = :dl");
-    values[":dl"] = filters.difficultyLevel;
-  }
-  return { expr: clauses.length ? clauses.join(" AND ") : undefined, values };
-}
-
-function buildFilterIndexFilterExpression(filters: {
-  query?: string;
-  categoryId?: string;
-  exerciseType?: string;
-  difficultyLevel?: string;
-}): { expr?: string; values: Record<string, unknown> } {
-  const clauses: string[] = [];
-  const values: Record<string, unknown> = {};
-  if (filters.query) {
-    clauses.push("contains(titleSearchable, :q)");
-    values[":q"] = filters.query.toLowerCase();
-  }
-  if (filters.categoryId) {
-    clauses.push("categoryId = :cid");
-    values[":cid"] = filters.categoryId;
-  }
-  if (filters.exerciseType) {
-    clauses.push("exerciseType = :et");
-    values[":et"] = filters.exerciseType;
-  }
-  if (filters.difficultyLevel) {
-    clauses.push("difficultyLevel = :dl");
-    values[":dl"] = filters.difficultyLevel;
-  }
-  return { expr: clauses.length ? clauses.join(" AND ") : undefined, values };
-}
-
 async function batchGetAnswers(
   userId: string,
   exerciseIds: string[],
@@ -106,26 +62,15 @@ async function batchGetAnswers(
   const byExerciseId = new Map<string, AnswerItem>();
   if (!exerciseIds.length) return byExerciseId;
 
-  let request: Record<string, { Keys: Record<string, unknown>[] }> = {
+  const responses = await batchGetAll({
     [Resource.Answers.name]: {
       Keys: exerciseIds.map((exerciseId) => ({ userId, exerciseId })),
     },
-  };
-  const MAX_ATTEMPTS = 5;
-  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-    const res = await ddb.send(new BatchGetCommand({ RequestItems: request }));
-    for (const raw of res.Responses?.[Resource.Answers.name] ?? []) {
-      const parsed = AnswerItemSchema.safeParse(raw);
-      if (parsed.success) byExerciseId.set(parsed.data.exerciseId, parsed.data);
-      else console.error("Skipping malformed answer row", parsed.error);
-    }
-    const unprocessed = res.UnprocessedKeys ?? {};
-    if (!unprocessed[Resource.Answers.name]) break;
-    if (attempt === MAX_ATTEMPTS - 1) {
-      throw new Error("BatchGet did not converge after retries");
-    }
-    await new Promise((r) => setTimeout(r, 50 * 2 ** attempt));
-    request = unprocessed as Record<string, { Keys: Record<string, unknown>[] }>;
+  });
+  for (const raw of responses[Resource.Answers.name] ?? []) {
+    const parsed = AnswerItemSchema.safeParse(raw);
+    if (parsed.success) byExerciseId.set(parsed.data.exerciseId, parsed.data);
+    else console.error("Skipping malformed answer row", parsed.error);
   }
   return byExerciseId;
 }
@@ -134,24 +79,13 @@ async function batchGetExercises(exerciseIds: string[]): Promise<Map<string, Exe
   const byId = new Map<string, ExerciseItem>();
   if (!exerciseIds.length) return byId;
 
-  let request: Record<string, { Keys: Record<string, unknown>[] }> = {
+  const responses = await batchGetAll({
     [Resource.Exercises.name]: { Keys: exerciseIds.map((id) => ({ id })) },
-  };
-  const MAX_ATTEMPTS = 5;
-  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-    const res = await ddb.send(new BatchGetCommand({ RequestItems: request }));
-    for (const raw of res.Responses?.[Resource.Exercises.name] ?? []) {
-      const parsed = ExerciseItemSchema.safeParse(raw);
-      if (parsed.success) byId.set(parsed.data.id, parsed.data);
-      else console.error(`Skipping malformed exercise row id=${(raw as { id?: unknown }).id}`, parsed.error);
-    }
-    const unprocessed = res.UnprocessedKeys ?? {};
-    if (!unprocessed[Resource.Exercises.name]) break;
-    if (attempt === MAX_ATTEMPTS - 1) {
-      throw new Error("BatchGet did not converge after retries");
-    }
-    await new Promise((r) => setTimeout(r, 50 * 2 ** attempt));
-    request = unprocessed as Record<string, { Keys: Record<string, unknown>[] }>;
+  });
+  for (const raw of responses[Resource.Exercises.name] ?? []) {
+    const parsed = ExerciseItemSchema.safeParse(raw);
+    if (parsed.success) byId.set(parsed.data.id, parsed.data);
+    else console.error(`Skipping malformed exercise row id=${(raw as { id?: unknown }).id}`, parsed.error);
   }
   return byId;
 }
@@ -173,7 +107,7 @@ export const list: Handler = withErrorBoundary(async (event) => {
   }
 
   if (feedbackStatus) {
-    const filter = buildFilterIndexFilterExpression({
+    const filter = buildExerciseFilterExpression({
       query,
       categoryId,
       exerciseType,

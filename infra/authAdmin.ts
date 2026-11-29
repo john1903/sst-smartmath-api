@@ -1,14 +1,16 @@
 const webOrigin = process.env.SM_WEB_URL?.replace(/\/+$/, "");
 
 const callbackUrls = [
-  "https://oauth.pstmn.io/v1/callback",
-  ...($app.stage === "production" ? [] : ["http://localhost:5173/callback"]),
+  ...($app.stage === "production"
+    ? []
+    : ["https://oauth.pstmn.io/v1/callback", "http://localhost:5173/callback"]),
   ...(webOrigin ? [`${webOrigin}/callback`] : []),
 ];
 
 const logoutUrls = [
-  "https://oauth.pstmn.io/v1/callback",
-  ...($app.stage === "production" ? [] : ["http://localhost:5173/"]),
+  ...($app.stage === "production"
+    ? []
+    : ["https://oauth.pstmn.io/v1/callback", "http://localhost:5173/"]),
   ...(webOrigin ? [`${webOrigin}/`] : []),
 ];
 

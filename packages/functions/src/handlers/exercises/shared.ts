@@ -6,10 +6,9 @@ import {
   DeleteObjectCommand,
   PutObjectCommand,
 } from "@aws-sdk/client-s3";
-import { BatchGetCommand } from "@aws-sdk/lib-dynamodb";
 import { Resource } from "sst";
 import Busboy from "busboy";
-import { ddb } from "@smartmath/utils/dynamodb";
+import { batchGetAll } from "@smartmath/utils/dynamodbBatchGet";
 import { newId } from "@smartmath/utils/id";
 import { presignedGetUrl, s3 } from "@smartmath/utils/s3";
 import { CategoryItemSchema } from "@smartmath/core/static/categories";
@@ -38,31 +37,15 @@ export async function denormalizeReferences(
   const catTable = Resource.Categories.name;
   const reqTable = Resource.Requirements.name;
 
-  let request: Record<string, { Keys: { id: string }[] }> = {
+  const responses = await batchGetAll({
     [catTable]: { Keys: [{ id: categoryId }] },
     [reqTable]: { Keys: uniqReqIds.map((id) => ({ id })) },
-  };
-  const catRows: Record<string, unknown>[] = [];
-  const reqRowsAcc: Record<string, unknown>[] = [];
-  const MAX_ATTEMPTS = 5;
-  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-    const res = await ddb.send(new BatchGetCommand({ RequestItems: request }));
-    for (const row of res.Responses?.[catTable] ?? []) catRows.push(row);
-    for (const row of res.Responses?.[reqTable] ?? []) reqRowsAcc.push(row);
-    const unprocessed = res.UnprocessedKeys ?? {};
-    if (!unprocessed[catTable] && !unprocessed[reqTable]) break;
-    if (attempt === MAX_ATTEMPTS - 1) {
-      throw new Error("BatchGet did not converge after retries");
-    }
-    await new Promise((r) => setTimeout(r, 50 * 2 ** attempt));
-    request = unprocessed as Record<string, { Keys: { id: string }[] }>;
-  }
+  });
 
-  const catRow = catRows[0];
+  const catRow = responses[catTable]?.[0];
   const category = catRow ? CategoryItemSchema.safeParse(catRow) : undefined;
 
-  const reqRows = reqRowsAcc;
-  const parsedReqs = reqRows
+  const parsedReqs = (responses[reqTable] ?? [])
     .map((r) => RequirementItemSchema.safeParse(r))
     .filter((p): p is Extract<typeof p, { success: true }> => p.success)
     .map((p) => p.data);
@@ -87,8 +70,44 @@ export function presignIllustrationUri(s3Key: string): Promise<string> {
   return presignedGetUrl(Resource.Uploads.name, s3Key);
 }
 
+export function isConditionFailed(err: unknown): boolean {
+  return (err as { name?: string } | null)?.name === "ConditionalCheckFailedException";
+}
+
+export interface ExerciseFilterExpression {
+  expr?: string;
+  values: Record<string, unknown>;
+}
+
+export function buildExerciseFilterExpression(filters: {
+  query?: string;
+  categoryId?: string;
+  exerciseType?: string;
+  difficultyLevel?: string;
+}): ExerciseFilterExpression {
+  const clauses: string[] = [];
+  const values: Record<string, unknown> = {};
+  if (filters.query) {
+    clauses.push("contains(titleSearchable, :q)");
+    values[":q"] = filters.query.toLowerCase();
+  }
+  if (filters.categoryId) {
+    clauses.push("categoryId = :cid");
+    values[":cid"] = filters.categoryId;
+  }
+  if (filters.exerciseType) {
+    clauses.push("exerciseType = :et");
+    values[":et"] = filters.exerciseType;
+  }
+  if (filters.difficultyLevel) {
+    clauses.push("difficultyLevel = :dl");
+    values[":dl"] = filters.difficultyLevel;
+  }
+  return { expr: clauses.length ? clauses.join(" AND ") : undefined, values };
+}
+
 const MAX_ILLUSTRATION_BYTES = 5 * 1024 * 1024;
-const MAX_ILLUSTRATIONS = 5;
+export const MAX_ILLUSTRATIONS = 5;
 
 export type MultipartFile = { fileName: string; mimeType: string; body: Buffer };
 
