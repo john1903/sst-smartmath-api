@@ -162,7 +162,12 @@ async function resolveClosedFormAnswer(
     );
   } catch (err: unknown) {
     const name = (err as { name?: string } | null)?.name;
-    if (name === "TransactionCanceledException" || name === "ConditionalCheckFailedException") {
+    const reasons = (err as { CancellationReasons?: { Code?: string }[] } | null)
+      ?.CancellationReasons;
+    if (
+      name === "TransactionCanceledException" &&
+      reasons?.some((r) => r.Code === "ConditionalCheckFailed")
+    ) {
       return problem({
         status: 409,
         title: "Conflict",
