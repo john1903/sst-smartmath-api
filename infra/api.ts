@@ -195,6 +195,12 @@ const routeGroups: RouteGroup[] = [
         link: [exerciseAnswerFilterIndexTable],
       },
       { method: "GET", path: "/{id}", handler: "me/exercises.get" },
+      {
+        method: "PUT",
+        path: "/{id}/answer",
+        handler: "me/answer.put",
+        link: [exerciseAnswerFilterIndexTable],
+      },
     ],
   },
   {
