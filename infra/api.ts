@@ -204,6 +204,31 @@ const routeGroups: RouteGroup[] = [
     ],
   },
   {
+    basePath: "/me/answers",
+    auth: "user",
+    routes: [
+      { method: "GET", path: "/stats", handler: "me/answers.stats" },
+    ],
+  },
+  {
+    basePath: "/me/recommendations",
+    auth: "user",
+    routes: [{ method: "GET", handler: "me/recommendations.list" }],
+  },
+  {
+    basePath: "/me/reports",
+    auth: "user",
+    routes: [
+      { method: "GET", handler: "me/reports.list" },
+      { method: "POST", handler: "me/reports.create" },
+    ],
+  },
+  {
+    basePath: "/me/token-usage",
+    auth: "user",
+    routes: [{ method: "GET", handler: "me/tokenUsage.get" }],
+  },
+  {
     basePath: "/uploads",
     auth: "user",
     link: [filesTable, bucket],
