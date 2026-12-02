@@ -53,6 +53,7 @@
       "difficulty": "Difficulty",
       "type": "Type",
       "title": "Title",
+      "language": "Language",
       "category": "Category",
       "points": "Points",
       "actions": "Actions"
@@ -106,8 +107,7 @@
     "removeFile": "Remove file",
     "loadCategoriesFailed": "Failed to load categories",
     "loadExerciseFailed": "Failed to load exercise",
-    "langTabs": "Translation language",
-    "filled": "filled",
+    "language": "Language",
 "chooseImages": "Choose images to attach",
     "imagesHint": "Up to 5 files, 5 MB each. PNG / JPG.",
     "cancel": "Cancel",

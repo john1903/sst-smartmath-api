@@ -53,6 +53,7 @@
       "difficulty": "Poziom",
       "type": "Typ",
       "title": "Tytuł",
+      "language": "Język",
       "category": "Kategoria",
       "points": "Punkty",
       "actions": "Akcje"
@@ -106,8 +107,7 @@
     "removeFile": "Usuń plik",
     "loadCategoriesFailed": "Nie udało się załadować kategorii",
     "loadExerciseFailed": "Nie udało się załadować zadania",
-    "langTabs": "Język tłumaczenia",
-    "filled": "wypełnione",
+    "language": "Język",
 "chooseImages": "Wybierz obrazy do dołączenia",
     "imagesHint": "Do 5 plików, po 5 MB. PNG / JPG.",
     "cancel": "Anuluj",

@@ -14,10 +14,8 @@ import {
 } from "@smartmath/core/answers";
 import {
   ExerciseItemSchema,
-  resolveExerciseTranslation,
   type ExerciseItem,
 } from "@smartmath/core/exercises";
-import { DEFAULT_LANGUAGE } from "@smartmath/core/i18n";
 import {
   badRequest,
   internalError,
@@ -26,7 +24,7 @@ import {
   problem,
   withErrorBoundary,
 } from "@smartmath/core/http";
-import type { Handler } from "../exercises/shared";
+import { isConditionFailed, type Handler } from "../exercises/shared";
 
 const instanceFor = (id: string) => `/me/exercises/${id}/answer`;
 
@@ -106,10 +104,12 @@ async function resolveClosedFormAnswer(
     });
   }
 
-  const translation = resolveExerciseTranslation(exercise.translations, DEFAULT_LANGUAGE) as {
-    solution: string | string[] | Record<string, boolean> | Record<string, number>;
-  };
-  const graded = gradeClosedFormAnswer(payload, translation.solution, exercise.maxPoints);
+  const solution = exercise.solution as
+    | string
+    | string[]
+    | Record<string, boolean>
+    | Record<string, number>;
+  const graded = gradeClosedFormAnswer(payload, solution, exercise.maxPoints);
   if (!graded.ok) {
     console.error(`Malformed solution for exercise ${id}: ${graded.reason}`);
     return internalError("Stored exercise data is malformed", instanceFor(id));
@@ -154,6 +154,7 @@ async function resolveClosedFormAnswer(
                 exerciseType: exercise.exerciseType,
                 difficultyLevel: exercise.difficultyLevel,
                 titleSearchable: exercise.titleSearchable,
+                language: exercise.language,
               }),
             },
           },
@@ -161,13 +162,7 @@ async function resolveClosedFormAnswer(
       }),
     );
   } catch (err: unknown) {
-    const name = (err as { name?: string } | null)?.name;
-    const reasons = (err as { CancellationReasons?: { Code?: string }[] } | null)
-      ?.CancellationReasons;
-    if (
-      name === "TransactionCanceledException" &&
-      reasons?.some((r) => r.Code === "ConditionalCheckFailed")
-    ) {
+    if (isConditionFailed(err)) {
       return problem({
         status: 409,
         title: "Conflict",

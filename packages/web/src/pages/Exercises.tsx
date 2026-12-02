@@ -34,14 +34,6 @@ const TYPES: ExerciseType[] = [
 
 const DIFFICULTIES: DifficultyLevel[] = ["easy", "medium", "hard"];
 
-function pickTitle(ex: ExerciseAdmin, lang: string): string {
-  return (
-    ex.translations.find((t) => t.languageCode === lang)?.title ??
-    ex.translations[0]?.title ??
-    "(untitled)"
-  );
-}
-
 interface Filters {
   categoryId: string;
   exerciseType: ExerciseType | "";
@@ -370,6 +362,7 @@ export function Exercises() {
               <span>{t("exercises.col.difficulty")}</span>
               <span>{t("exercises.col.type")}</span>
               <span>{t("exercises.col.title")}</span>
+              <span>{t("exercises.col.language")}</span>
               <span>{t("exercises.col.category")}</span>
               <span className="exercise-list__points-h">
                 {t("exercises.col.points")}
@@ -393,11 +386,11 @@ export function Exercises() {
                   >
                     {t(`typeLabels.${ex.exerciseType}`)}
                   </span>
-                  <span
-                    className="exercise-list__title"
-                    title={pickTitle(ex, i18n.language)}
-                  >
-                    {pickTitle(ex, i18n.language)}
+                  <span className="exercise-list__title" title={ex.title}>
+                    {ex.title}
+                  </span>
+                  <span className="exercise-list__language">
+                    {ex.language}
                   </span>
                   <span className="exercise-list__category">
                     {categoryName(ex.categoryId)}
@@ -452,7 +445,7 @@ export function Exercises() {
               className="modal__body"
               dangerouslySetInnerHTML={{
                 __html: t("exercises.delete.body", {
-                  title: pickTitle(pendingDelete, i18n.language),
+                  title: pendingDelete.title,
                 }),
               }}
             />

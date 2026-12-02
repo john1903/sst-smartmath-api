@@ -658,7 +658,7 @@
 .exercise-list__head,
 .exercise-list__row {
   display: grid;
-  grid-template-columns: 72px 140px 1fr 160px 60px 88px;
+  grid-template-columns: 72px 140px 1fr 80px 160px 60px 88px;
   align-items: center;
   gap: 16px;
   padding: 14px 20px;
@@ -703,6 +703,17 @@
 .exercise-list__title {
   color: var(--sm-ink-900);
   font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.exercise-list__language {
+  color: var(--sm-ink-500);
+  font-size: 12px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1268,41 +1279,6 @@ select.field__input {
   font-size: 13px;
 }
 
-/* Language tabs */
-
-.lang-tabs {
-  display: inline-flex;
-  gap: 4px;
-  padding: 4px;
-  border-radius: 999px;
-  background: var(--sm-ink-50);
-}
-.lang-tabs__btn {
-  padding: 6px 12px;
-  border-radius: 999px;
-  border: 0;
-  background: transparent;
-  color: var(--sm-ink-500);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-}
-.lang-tabs__btn--active {
-  background: var(--sm-white);
-  color: var(--sm-ink-900);
-  box-shadow: var(--sm-shadow-sm);
-}
-
-.lang-tabs__dot {
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--sm-success);
-  margin-left: 6px;
-  vertical-align: middle;
-}
 
 /* Steps list */
 

@@ -48,7 +48,7 @@ type Lang = (typeof LANGS)[number]["code"];
 
 function emptyTranslation(lang: Lang): CreateExerciseTranslation {
   return {
-    languageCode: lang,
+    language: lang,
     title: "",
     description: "",
   };
@@ -58,19 +58,18 @@ function isTranslationFilled(t: CreateExerciseTranslation): boolean {
   return Boolean((t.title as string)?.trim() && (t.description as string)?.trim());
 }
 
-function translationsFromExercise(
-  ex: ExerciseAdmin,
-): Record<Lang, CreateExerciseTranslation> {
-  const byLang: Record<Lang, CreateExerciseTranslation> = {
-    "pl-PL": emptyTranslation("pl-PL"),
-    "en-GB": emptyTranslation("en-GB"),
+function translationFromExercise(ex: ExerciseAdmin): CreateExerciseTranslation {
+  return {
+    language: ex.language,
+    title: ex.title,
+    description: ex.description,
+    options: ex.options,
+    statements: ex.statements,
+    optionsRowFirst: ex.optionsRowFirst,
+    optionsRowSecond: ex.optionsRowSecond,
+    solution: ex.solution,
+    steps: ex.steps,
   };
-  for (const tr of ex.translations) {
-    if (tr.languageCode === "pl-PL" || tr.languageCode === "en-GB") {
-      byLang[tr.languageCode] = tr as CreateExerciseTranslation;
-    }
-  }
-  return byLang;
 }
 
 interface RequirementsPickerProps {
@@ -629,11 +628,9 @@ export function CreateExercise() {
   const [exerciseType, setExerciseType] = useState<ExerciseType>("singleChoice");
   const [difficultyLevel, setDifficultyLevel] = useState<DifficultyLevel>("easy");
   const [maxPoints, setMaxPoints] = useState<number>(1);
-  const [translationLang, setTranslationLang] = useState<Lang>("pl-PL");
-  const [translations, setTranslations] = useState<Record<Lang, CreateExerciseTranslation>>({
-    "pl-PL": emptyTranslation("pl-PL"),
-    "en-GB": emptyTranslation("en-GB"),
-  });
+  const [translation, setTranslation] = useState<CreateExerciseTranslation>(
+    emptyTranslation("pl-PL"),
+  );
   const [files, setFiles] = useState<File[]>([]);
   const [existingIllustrations, setExistingIllustrations] = useState<
     NonNullable<ExerciseAdmin["illustrations"]>
@@ -648,7 +645,7 @@ export function CreateExercise() {
     setExerciseType(ex.exerciseType);
     setDifficultyLevel(ex.difficultyLevel);
     setMaxPoints(ex.maxPoints);
-    setTranslations(translationsFromExercise(ex));
+    setTranslation(translationFromExercise(ex));
     const ill = ex.illustrations ?? [];
     setExistingIllustrations(ill);
     setKeptIllustrationIds(ill.map((i) => i.id));
@@ -689,18 +686,13 @@ export function CreateExercise() {
   }, [accessToken, categoryId, lang]);
 
 
-  const filledTranslations = useMemo(
-    () => LANGS.map((l) => translations[l.code]).filter(isTranslationFilled),
-    [translations],
-  );
-
   const canSubmit = useMemo(() => {
     if (!categoryId) return false;
     if (detailedRequirementIds.length === 0) return false;
     if (!maxPoints || maxPoints <= 0) return false;
-    if (filledTranslations.length === 0) return false;
+    if (!isTranslationFilled(translation)) return false;
     return true;
-  }, [categoryId, detailedRequirementIds, maxPoints, filledTranslations]);
+  }, [categoryId, detailedRequirementIds, maxPoints, translation]);
 
   const onFilesChange = useCallback((e: ChangeEvent<HTMLInputElement>) => {
     const list = e.target.files ? Array.from(e.target.files) : [];
@@ -719,7 +711,7 @@ export function CreateExercise() {
         exerciseType,
         difficultyLevel,
         maxPoints,
-        translations: filledTranslations,
+        translation,
       };
       if (isEdit && editId) {
         const patchBody: UpdateExerciseBody = {
@@ -727,7 +719,7 @@ export function CreateExercise() {
           detailedRequirementIds,
           difficultyLevel,
           maxPoints,
-          translations: filledTranslations,
+          translation,
         };
         await updateExercise(accessToken, editId, patchBody);
         const removedIds = existingIllustrations
@@ -866,17 +858,10 @@ export function CreateExercise() {
               value={exerciseType}
               onChange={(e) => {
                 setExerciseType(e.target.value as ExerciseType);
-                setTranslations((prev) => ({
-                  "pl-PL": {
-                    languageCode: "pl-PL",
-                    title: prev["pl-PL"].title,
-                    description: prev["pl-PL"].description,
-                  },
-                  "en-GB": {
-                    languageCode: "en-GB",
-                    title: prev["en-GB"].title,
-                    description: prev["en-GB"].description,
-                  },
+                setTranslation((prev) => ({
+                  language: prev.language,
+                  title: prev.title,
+                  description: prev.description,
                 }));
               }}
             >
@@ -920,38 +905,33 @@ export function CreateExercise() {
       <section className="card">
         <div className="card__section-head">
           <h2 className="card__section-title">{t("createExercise.content")}</h2>
-          <div className="lang-tabs" role="tablist" aria-label={t("createExercise.langTabs")}>
-            {LANGS.map((l) => {
-              const filled = isTranslationFilled(translations[l.code]);
-              return (
-                <button
-                  key={l.code}
-                  type="button"
-                  role="tab"
-                  aria-selected={translationLang === l.code}
-                  className={`lang-tabs__btn${
-                    translationLang === l.code ? " lang-tabs__btn--active" : ""
-                  }`}
-                  onClick={() => setTranslationLang(l.code)}
-                >
+        </div>
+        <div className="create-form__grid">
+          <label className="field">
+            <span className="field__label">{t("createExercise.language")}</span>
+            <select
+              className="field__input"
+              value={translation.language as string}
+              disabled={isEdit}
+              onChange={(e) =>
+                setTranslation((prev) => ({
+                  ...prev,
+                  language: e.target.value,
+                }))
+              }
+            >
+              {LANGS.map((l) => (
+                <option key={l.code} value={l.code}>
                   {l.label}
-                  {filled ? (
-                    <span
-                      className="lang-tabs__dot"
-                      aria-label={t("createExercise.filled")}
-                    />
-                  ) : null}
-                </button>
-              );
-            })}
-          </div>
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
         <TranslationFields
           type={exerciseType}
-          value={translations[translationLang]}
-          onChange={(tr) =>
-            setTranslations((prev) => ({ ...prev, [translationLang]: tr }))
-          }
+          value={translation}
+          onChange={setTranslation}
         />
       </section>
 

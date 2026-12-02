@@ -14,14 +14,13 @@ import {
   EXERCISE_ENTITY,
   ExerciseItemSchema,
   ExerciseTypeSchema,
-  parseTranslationsForType,
-  splitTranslation,
+  languageCategoryKey,
+  parseTranslationForType,
   titleSearchableFrom,
   toExerciseAdminDto,
   UpdateExerciseRequestSchema,
   validateTranslationInvariants,
   type ExerciseItem,
-  type ExerciseTranslation,
 } from "@smartmath/core/exercises";
 import {
   badRequest,
@@ -90,6 +89,7 @@ export const list: Handler = withErrorBoundary(async (event) => {
             ExpressionAttributeValues: { ":cid": categoryId, ...filter.values },
             Limit: limit,
             ExclusiveStartKey: exclusiveStartKey,
+            ScanIndexForward: false,
           })
         : new QueryCommand({
             TableName: Resource.Exercises.name,
@@ -164,7 +164,7 @@ export const create: Handler = withErrorBoundary(async (event) => {
   if (!parsed.success) return badRequest(parsed.error, BASE_PATH);
   const req = parsed.data;
 
-  const shapeParse = parseTranslationsForType(req.translations, req.exerciseType);
+  const shapeParse = parseTranslationForType(req.translation, req.exerciseType);
   if (!shapeParse.ok) {
     return problem({
       status: 400,
@@ -173,12 +173,9 @@ export const create: Handler = withErrorBoundary(async (event) => {
       errors: shapeParse.errors,
     });
   }
-  const typedTranslations = shapeParse.translations;
+  const translation = shapeParse.translation;
 
-  const invariantErrors = validateTranslationInvariants(
-    typedTranslations,
-    req.exerciseType,
-  );
+  const invariantErrors = validateTranslationInvariants(translation, req.exerciseType);
   if (invariantErrors.length) {
     return problem({
       status: 400,
@@ -216,11 +213,6 @@ export const create: Handler = withErrorBoundary(async (event) => {
 
   const id = newId();
   const now = new Date().toISOString();
-  const translationsMap: Record<string, unknown> = {};
-  for (const t of typedTranslations) {
-    const { languageCode, payload } = splitTranslation(t);
-    translationsMap[languageCode] = payload;
-  }
 
   const item: ExerciseItem = ExerciseItemSchema.parse({
     id,
@@ -229,12 +221,13 @@ export const create: Handler = withErrorBoundary(async (event) => {
     difficultyLevel: req.difficultyLevel,
     maxPoints: req.maxPoints,
     categoryId: req.categoryId,
+    languageCategory: languageCategoryKey(translation.language, req.categoryId),
     categoryTranslations: denorm.categoryTranslations,
     detailedRequirementIds: req.detailedRequirementIds,
     detailedRequirementTranslations: denorm.detailedRequirementTranslations,
     illustrations: [],
-    translations: translationsMap,
-    titleSearchable: titleSearchableFrom(typedTranslations),
+    ...translation,
+    titleSearchable: titleSearchableFrom(translation.title),
     version: 1,
     createdAt: now,
     updatedAt: now,
@@ -301,13 +294,31 @@ export const patch: Handler = withErrorBoundary(async (event) => {
   }
   const current = currentParse.data;
 
-  let nextTranslationsMap: Record<string, unknown> = current.translations;
-  let typedPatchTranslations: ExerciseTranslation[] | undefined;
-  if (patchBody.translations) {
-    const shapeParse = parseTranslationsForType(
-      patchBody.translations,
-      current.exerciseType,
-    );
+  let translationFields: Pick<
+    ExerciseItem,
+    | "language"
+    | "title"
+    | "description"
+    | "options"
+    | "statements"
+    | "optionsRowFirst"
+    | "optionsRowSecond"
+    | "solution"
+    | "steps"
+  > = {
+    language: current.language,
+    title: current.title,
+    description: current.description,
+    options: current.options,
+    statements: current.statements,
+    optionsRowFirst: current.optionsRowFirst,
+    optionsRowSecond: current.optionsRowSecond,
+    solution: current.solution,
+    steps: current.steps,
+  };
+  let titleSearchable = current.titleSearchable;
+  if (patchBody.translation !== undefined) {
+    const shapeParse = parseTranslationForType(patchBody.translation, current.exerciseType);
     if (!shapeParse.ok) {
       return problem({
         status: 400,
@@ -316,12 +327,9 @@ export const patch: Handler = withErrorBoundary(async (event) => {
         errors: shapeParse.errors,
       });
     }
-    typedPatchTranslations = shapeParse.translations;
+    const translation = shapeParse.translation;
 
-    const invariantErrors = validateTranslationInvariants(
-      typedPatchTranslations,
-      current.exerciseType,
-    );
+    const invariantErrors = validateTranslationInvariants(translation, current.exerciseType);
     if (invariantErrors.length) {
       return problem({
         status: 400,
@@ -331,12 +339,8 @@ export const patch: Handler = withErrorBoundary(async (event) => {
       });
     }
 
-    const replacement: Record<string, unknown> = {};
-    for (const t of typedPatchTranslations) {
-      const { languageCode, payload } = splitTranslation(t);
-      replacement[languageCode] = payload;
-    }
-    nextTranslationsMap = replacement;
+    translationFields = translation;
+    titleSearchable = titleSearchableFrom(translation.title);
   }
 
   const nextCategoryId = patchBody.categoryId ?? current.categoryId;
@@ -377,21 +381,17 @@ export const patch: Handler = withErrorBoundary(async (event) => {
     detailedRequirementTranslations = denorm.detailedRequirementTranslations;
   }
 
-  let titleSearchable = current.titleSearchable;
-  if (typedPatchTranslations) {
-    titleSearchable = titleSearchableFrom(typedPatchTranslations);
-  }
-
   const now = new Date().toISOString();
   const next: ExerciseItem = ExerciseItemSchema.parse({
     ...current,
     categoryId: nextCategoryId,
+    languageCategory: languageCategoryKey(translationFields.language, nextCategoryId),
     categoryTranslations,
     detailedRequirementIds: nextRequirementIds,
     detailedRequirementTranslations,
     difficultyLevel: patchBody.difficultyLevel ?? current.difficultyLevel,
     maxPoints: patchBody.maxPoints ?? current.maxPoints,
-    translations: nextTranslationsMap,
+    ...translationFields,
     titleSearchable,
     version: current.version + 1,
     updatedAt: now,

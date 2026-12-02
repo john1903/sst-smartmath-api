@@ -17,12 +17,16 @@ export const exercisesTable = new sst.aws.Dynamo("Exercises", {
   fields: {
     id: "string",
     categoryId: "string",
+    language: "string",
+    languageCategory: "string",
     entity: "string",
     createdAt: "string",
   },
   primaryIndex: { hashKey: "id" },
   globalIndexes: {
-    byCategory: { hashKey: "categoryId", rangeKey: "id" },
+    byCategory: { hashKey: "categoryId", rangeKey: "createdAt" },
+    byLanguage: { hashKey: "language", rangeKey: "createdAt" },
+    byLanguageCategory: { hashKey: "languageCategory", rangeKey: "createdAt" },
     all: { hashKey: "entity", rangeKey: "createdAt" },
   },
 });

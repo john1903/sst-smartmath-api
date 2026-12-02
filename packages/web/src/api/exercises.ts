@@ -10,12 +10,12 @@ export type ExerciseType =
 export type DifficultyLevel = "easy" | "medium" | "hard";
 
 export interface ExerciseLocaleBase {
-  languageCode: string;
+  language: string;
   title: string;
   description: string;
 }
 
-export interface ExerciseAdmin {
+export interface ExerciseAdmin extends ExerciseLocaleBase {
   id: string;
   exerciseType: ExerciseType;
   difficultyLevel: DifficultyLevel;
@@ -23,7 +23,12 @@ export interface ExerciseAdmin {
   categoryId: string;
   detailedRequirementIds: string[];
   illustrations?: { id: string; fileName?: string; uri: string; mimeType: string }[];
-  translations: (ExerciseLocaleBase & Record<string, unknown>)[];
+  options?: Record<string, string>;
+  statements?: Record<string, string>;
+  optionsRowFirst?: Record<string, string>;
+  optionsRowSecond?: Record<string, string>;
+  solution?: unknown;
+  steps?: string[];
 }
 
 export interface Page<T> {
@@ -43,7 +48,7 @@ export interface ListExercisesParams {
 const API_URL = (import.meta.env.VITE_API_URL as string).replace(/\/+$/, "");
 
 export interface CreateExerciseTranslation {
-  languageCode: string;
+  language: string;
   title: string;
   description: string;
   [k: string]: unknown;
@@ -55,7 +60,7 @@ export interface CreateExerciseBody {
   exerciseType: ExerciseType;
   difficultyLevel: DifficultyLevel;
   maxPoints: number;
-  translations: CreateExerciseTranslation[];
+  translation: CreateExerciseTranslation;
 }
 
 export async function getExercise(
@@ -95,7 +100,7 @@ export interface UpdateExerciseBody {
   detailedRequirementIds?: string[];
   difficultyLevel?: DifficultyLevel;
   maxPoints?: number;
-  translations?: CreateExerciseTranslation[];
+  translation?: CreateExerciseTranslation;
 }
 
 async function throwIfBad(res: Response): Promise<void> {

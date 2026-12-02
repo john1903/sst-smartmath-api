@@ -71,7 +71,12 @@ export function presignIllustrationUri(s3Key: string): Promise<string> {
 }
 
 export function isConditionFailed(err: unknown): boolean {
-  return (err as { name?: string } | null)?.name === "ConditionalCheckFailedException";
+  const e = err as { name?: string; CancellationReasons?: { Code?: string }[] } | null;
+  if (e?.name === "ConditionalCheckFailedException") return true;
+  if (e?.name === "TransactionCanceledException") {
+    return Boolean(e.CancellationReasons?.some((r) => r.Code === "ConditionalCheckFailed"));
+  }
+  return false;
 }
 
 export interface ExerciseFilterExpression {

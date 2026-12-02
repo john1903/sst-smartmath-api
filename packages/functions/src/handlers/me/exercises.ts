@@ -6,18 +6,16 @@ import { batchGetAll } from "@smartmath/utils/dynamodbBatchGet";
 import { readClaims } from "@smartmath/core/auth";
 import {
   AnswerItemSchema,
-  ExerciseAnswerFilterIndexItemSchema,
   FeedbackStatusSchema,
   toAnswerDto,
   toAnswerListItemDto,
   type AnswerItem,
-  type ExerciseAnswerFilterIndexItem,
 } from "@smartmath/core/answers";
 import {
   DifficultyLevelSchema,
-  EXERCISE_ENTITY,
   ExerciseItemSchema,
   ExerciseTypeSchema,
+  languageCategoryKey,
   toExerciseListItemDto,
   toUserExerciseView,
   type ExerciseItem,
@@ -85,7 +83,11 @@ async function batchGetExercises(exerciseIds: string[]): Promise<Map<string, Exe
   for (const raw of responses[Resource.Exercises.name] ?? []) {
     const parsed = ExerciseItemSchema.safeParse(raw);
     if (parsed.success) byId.set(parsed.data.id, parsed.data);
-    else console.error(`Skipping malformed exercise row id=${(raw as { id?: unknown }).id}`, parsed.error);
+    else
+      console.error(
+        `Skipping malformed exercise row id=${(raw as { id?: unknown }).id}`,
+        parsed.error,
+      );
   }
   return byId;
 }
@@ -113,6 +115,8 @@ export const list: Handler = withErrorBoundary(async (event) => {
       exerciseType,
       difficultyLevel,
     });
+    const languageExpr = "language = :lang";
+    const expr = filter.expr ? `${filter.expr} AND ${languageExpr}` : languageExpr;
     let res;
     try {
       res = await ddb.send(
@@ -120,8 +124,13 @@ export const list: Handler = withErrorBoundary(async (event) => {
           TableName: Resource.ExerciseAnswerFilterIndex.name,
           IndexName: "byUserStatus",
           KeyConditionExpression: "userId = :uid AND feedbackStatus = :fs",
-          FilterExpression: filter.expr,
-          ExpressionAttributeValues: { ":uid": sub, ":fs": feedbackStatus, ...filter.values },
+          FilterExpression: expr,
+          ExpressionAttributeValues: {
+            ":uid": sub,
+            ":fs": feedbackStatus,
+            ":lang": lang,
+            ...filter.values,
+          },
           Limit: limit,
           ExclusiveStartKey: exclusiveStartKey,
         }),
@@ -131,13 +140,12 @@ export const list: Handler = withErrorBoundary(async (event) => {
       throw err;
     }
 
-    const indexRows: ExerciseAnswerFilterIndexItem[] = [];
+    const exerciseIds: string[] = [];
     for (const raw of res.Items ?? []) {
-      const p = ExerciseAnswerFilterIndexItemSchema.safeParse(raw);
-      if (p.success) indexRows.push(p.data);
-      else console.error("Skipping malformed filter index row", p.error);
+      const id = (raw as { exerciseId?: unknown }).exerciseId;
+      if (typeof id === "string") exerciseIds.push(id);
+      else console.error("Skipping malformed filter index row", raw);
     }
-    const exerciseIds = indexRows.map((r) => r.exerciseId);
 
     const [exercisesById, answersByExerciseId] = await Promise.all([
       batchGetExercises(exerciseIds),
@@ -150,7 +158,7 @@ export const list: Handler = withErrorBoundary(async (event) => {
       .map((exercise) => {
         const answer = answersByExerciseId.get(exercise.id);
         return {
-          exercise: toExerciseListItemDto(exercise, lang),
+          exercise: toExerciseListItemDto(exercise),
           ...(answer ? { answer: toAnswerListItemDto(answer) } : {}),
         };
       });
@@ -168,19 +176,23 @@ export const list: Handler = withErrorBoundary(async (event) => {
       categoryId
         ? new QueryCommand({
             TableName: Resource.Exercises.name,
-            IndexName: "byCategory",
-            KeyConditionExpression: "categoryId = :cid",
+            IndexName: "byLanguageCategory",
+            KeyConditionExpression: "languageCategory = :lc",
             FilterExpression: filter.expr,
-            ExpressionAttributeValues: { ":cid": categoryId, ...filter.values },
+            ExpressionAttributeValues: {
+              ":lc": languageCategoryKey(lang, categoryId),
+              ...filter.values,
+            },
             Limit: limit,
             ExclusiveStartKey: exclusiveStartKey,
+            ScanIndexForward: false,
           })
         : new QueryCommand({
             TableName: Resource.Exercises.name,
-            IndexName: "all",
-            KeyConditionExpression: "entity = :e",
+            IndexName: "byLanguage",
+            KeyConditionExpression: "language = :lang",
             FilterExpression: filter.expr,
-            ExpressionAttributeValues: { ":e": EXERCISE_ENTITY, ...filter.values },
+            ExpressionAttributeValues: { ":lang": lang, ...filter.values },
             Limit: limit,
             ExclusiveStartKey: exclusiveStartKey,
             ScanIndexForward: false,
@@ -203,7 +215,7 @@ export const list: Handler = withErrorBoundary(async (event) => {
   const items = exercises.map((exercise) => {
     const answer = answersByExerciseId.get(exercise.id);
     return {
-      exercise: toExerciseListItemDto(exercise, lang),
+      exercise: toExerciseListItemDto(exercise),
       ...(answer ? { answer: toAnswerListItemDto(answer) } : {}),
     };
   });
@@ -217,7 +229,6 @@ export const list: Handler = withErrorBoundary(async (event) => {
 export const get: Handler = withErrorBoundary(async (event) => {
   const { sub } = readClaims(event);
   const id = event.pathParameters?.id ?? "";
-  const lang = acceptLanguageFromHeaders(event.headers);
 
   const [exerciseRes, answerRes] = await Promise.all([
     ddb.send(new GetCommand({ TableName: Resource.Exercises.name, Key: { id } })),
@@ -245,7 +256,7 @@ export const get: Handler = withErrorBoundary(async (event) => {
   }
 
   return ok({
-    exercise: await toUserExerciseView(exercise, lang, presignIllustrationUri),
+    exercise: await toUserExerciseView(exercise, presignIllustrationUri),
     ...(answer ? { answer: toAnswerDto(answer) } : {}),
   });
 });
