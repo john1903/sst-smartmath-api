@@ -390,7 +390,7 @@ export function Exercises() {
                     {ex.title}
                   </span>
                   <span className="exercise-list__language">
-                    {ex.language}
+                    {ex.locale}
                   </span>
                   <span className="exercise-list__category">
                     {categoryName(ex.categoryId)}

@@ -14,7 +14,7 @@ import {
   EXERCISE_ENTITY,
   ExerciseItemSchema,
   ExerciseTypeSchema,
-  languageCategoryKey,
+  localeCategoryKey,
   parseTranslationForType,
   titleSearchableFrom,
   toExerciseAdminDto,
@@ -221,7 +221,7 @@ export const create: Handler = withErrorBoundary(async (event) => {
     difficultyLevel: req.difficultyLevel,
     maxPoints: req.maxPoints,
     categoryId: req.categoryId,
-    languageCategory: languageCategoryKey(translation.language, req.categoryId),
+    localeCategory: localeCategoryKey(translation.locale, req.categoryId),
     categoryTranslations: denorm.categoryTranslations,
     detailedRequirementIds: req.detailedRequirementIds,
     detailedRequirementTranslations: denorm.detailedRequirementTranslations,
@@ -296,7 +296,7 @@ export const patch: Handler = withErrorBoundary(async (event) => {
 
   let translationFields: Pick<
     ExerciseItem,
-    | "language"
+    | "locale"
     | "title"
     | "description"
     | "options"
@@ -306,7 +306,7 @@ export const patch: Handler = withErrorBoundary(async (event) => {
     | "solution"
     | "steps"
   > = {
-    language: current.language,
+    locale: current.locale,
     title: current.title,
     description: current.description,
     options: current.options,
@@ -336,6 +336,20 @@ export const patch: Handler = withErrorBoundary(async (event) => {
         title: "Invalid translation",
         instance: instanceFor(id),
         errors: invariantErrors,
+      });
+    }
+
+    if (translation.locale !== current.locale) {
+      return problem({
+        status: 400,
+        title: "Invalid translation",
+        instance: instanceFor(id),
+        errors: [
+          {
+            field: "translation.locale",
+            message: `Cannot change an exercise's locale (currently ${current.locale}); create a separate exercise for a different locale instead.`,
+          },
+        ],
       });
     }
 
@@ -385,7 +399,7 @@ export const patch: Handler = withErrorBoundary(async (event) => {
   const next: ExerciseItem = ExerciseItemSchema.parse({
     ...current,
     categoryId: nextCategoryId,
-    languageCategory: languageCategoryKey(translationFields.language, nextCategoryId),
+    localeCategory: localeCategoryKey(translationFields.locale, nextCategoryId),
     categoryTranslations,
     detailedRequirementIds: nextRequirementIds,
     detailedRequirementTranslations,

@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { LanguageCodeSchema, type LanguageCode } from "../i18n/language";
+import { LocaleCodeSchema, type LocaleCode } from "../i18n/language";
 import type { FileDto } from "../files/schemas";
 
-const StoredTranslationsSchema = z.record(LanguageCodeSchema, z.string().min(1));
+const StoredTranslationsSchema = z.record(LocaleCodeSchema, z.string().min(1));
 
 const StoredIllustrationSchema = z.object({
   id: z.string().min(1).max(128),
@@ -28,7 +28,7 @@ const OptionsMap = z.record(z.string().min(1).max(4), z.string().min(1));
 const StatementsMap = z.record(z.string().min(1).max(4), z.string().min(1));
 
 const ExerciseLocaleBaseSchema = z.object({
-  language: LanguageCodeSchema,
+  locale: LocaleCodeSchema,
   title: z.string().min(1).max(255),
   description: z.string().min(1).max(2048),
 });
@@ -219,8 +219,8 @@ export type UpdateExerciseRequest = z.infer<typeof UpdateExerciseRequestSchema>;
 
 export const EXERCISE_ENTITY = "exercise" as const;
 
-export function languageCategoryKey(language: LanguageCode, categoryId: string): string {
-  return `${language}#${categoryId}`;
+export function localeCategoryKey(locale: LocaleCode, categoryId: string): string {
+  return `${locale}#${categoryId}`;
 }
 
 export const ExerciseItemSchema = z.object({
@@ -230,12 +230,12 @@ export const ExerciseItemSchema = z.object({
   difficultyLevel: DifficultyLevelSchema,
   maxPoints: z.number().positive(),
   categoryId: IdString,
-  languageCategory: z.string(),
+  localeCategory: z.string(),
   categoryTranslations: StoredTranslationsSchema,
   detailedRequirementIds: z.array(IdString).min(1),
   detailedRequirementTranslations: z.record(IdString, StoredTranslationsSchema),
   illustrations: z.array(StoredIllustrationSchema).default([]),
-  language: LanguageCodeSchema,
+  locale: LocaleCodeSchema,
   title: z.string().min(1).max(255),
   description: z.string().min(1).max(2048),
   options: OptionsMap.optional(),
@@ -259,7 +259,7 @@ export interface ExerciseAdminDto {
   categoryId: string;
   detailedRequirementIds: string[];
   illustrations?: FileDto[];
-  language: LanguageCode;
+  locale: LocaleCode;
   title: string;
   description: string;
   options?: Record<string, string>;
@@ -290,7 +290,7 @@ export async function toExerciseAdminDto(
     categoryId: item.categoryId,
     detailedRequirementIds: item.detailedRequirementIds,
     illustrations: illustrations.length ? illustrations : undefined,
-    language: item.language,
+    locale: item.locale,
     title: item.title,
     description: item.description,
     options: item.options,

@@ -48,7 +48,7 @@ type Lang = (typeof LANGS)[number]["code"];
 
 function emptyTranslation(lang: Lang): CreateExerciseTranslation {
   return {
-    language: lang,
+    locale: lang,
     title: "",
     description: "",
   };
@@ -60,7 +60,7 @@ function isTranslationFilled(t: CreateExerciseTranslation): boolean {
 
 function translationFromExercise(ex: ExerciseAdmin): CreateExerciseTranslation {
   return {
-    language: ex.language,
+    locale: ex.locale,
     title: ex.title,
     description: ex.description,
     options: ex.options,
@@ -859,7 +859,7 @@ export function CreateExercise() {
               onChange={(e) => {
                 setExerciseType(e.target.value as ExerciseType);
                 setTranslation((prev) => ({
-                  language: prev.language,
+                  locale: prev.locale,
                   title: prev.title,
                   description: prev.description,
                 }));
@@ -911,12 +911,12 @@ export function CreateExercise() {
             <span className="field__label">{t("createExercise.language")}</span>
             <select
               className="field__input"
-              value={translation.language as string}
+              value={translation.locale as string}
               disabled={isEdit}
               onChange={(e) =>
                 setTranslation((prev) => ({
                   ...prev,
-                  language: e.target.value,
+                  locale: e.target.value,
                 }))
               }
             >

@@ -154,7 +154,7 @@ async function resolveClosedFormAnswer(
                 exerciseType: exercise.exerciseType,
                 difficultyLevel: exercise.difficultyLevel,
                 titleSearchable: exercise.titleSearchable,
-                language: exercise.language,
+                locale: exercise.locale,
               }),
             },
           },

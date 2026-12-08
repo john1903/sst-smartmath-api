@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  LanguageCode,
+  LocaleCode,
   pickTranslation,
   TranslationsSchema,
 } from "../../i18n/language";
@@ -22,7 +22,7 @@ export interface Requirement extends z.infer<typeof RequirementSchema> {}
 
 export function toRequirementDto(
   item: RequirementItem,
-  lang: LanguageCode,
+  lang: LocaleCode,
 ): Requirement {
   return {
     id: item.id,

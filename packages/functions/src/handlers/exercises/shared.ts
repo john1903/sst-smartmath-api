@@ -14,9 +14,9 @@ import { presignedGetUrl, s3 } from "@smartmath/utils/s3";
 import { CategoryItemSchema } from "@smartmath/core/static/categories";
 import { RequirementItemSchema } from "@smartmath/core/static/requirements";
 import type { StoredIllustration } from "@smartmath/core/exercises";
-import type { LanguageCode } from "@smartmath/core/i18n";
+import type { LocaleCode } from "@smartmath/core/i18n";
 
-type Translations = Partial<Record<LanguageCode, string>>;
+type Translations = Partial<Record<LocaleCode, string>>;
 
 export type Handler = (
   event: APIGatewayProxyEventV2WithJWTAuthorizer,

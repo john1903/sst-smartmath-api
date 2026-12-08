@@ -5,6 +5,15 @@
 > was partially implemented (Stage 1, see "What Stage 1 built and why most
 > of it reverts" below) before this pivot. Keeping both versions in this
 > file so the reasoning that led here isn't lost.
+>
+> **Field naming note (2026-12-02)**: the stored field is `locale`, not
+> `language` — `language` is a reserved word in DynamoDB's expression
+> grammar (`KeyConditionExpression`/`FilterExpression`), so using it bare
+> throws `ValidationException: Attribute name is a reserved keyword`. This
+> doc's prose still says "language" throughout (it's the human concept —
+> one exercise record per language), but every code identifier below has
+> been updated to `locale`/`localeCategory`/`byLocale`/`byLocaleCategory`/
+> `localeCategoryKey`.
 
 ## The pivot
 
@@ -45,9 +54,9 @@ that a GSI partition key must be a scalar, and `translations` was a map —
 multi-language items had to fan out to one index row per language in a
 separate table.
 
-Once each exercise is single-language, `language` is just a plain scalar
+Once each exercise is single-language, `locale` is just a plain scalar
 field on the exercise itself — exactly like `categoryId` already is. There's
-nothing to fan out. `language` goes back on `Exercises` as a third GSI,
+nothing to fan out. `locale` goes back on `Exercises` as a third GSI,
 alongside `byCategory`/`all`, and list queries become a single direct query
 against `Exercises` — no separate table, no index-row-to-real-record
 batch-fetch step, no dedup.
@@ -59,23 +68,23 @@ batch-fetch step, no dedup.
 Back to GSIs directly on the table (this is what it looked like before
 Stage 1, plus one more GSI):
 
-- Fields: `id`, `categoryId`, `language`, `languageCategory`, `entity`, `createdAt`.
+- Fields: `id`, `categoryId`, `locale`, `localeCategory`, `entity`, `createdAt`.
 - `primaryIndex`: hash `id`.
 - `globalIndexes`:
   - `byCategory`: hash `categoryId`, range `createdAt`. Used by the **admin**
     list when filtering by category — no language scoping, so an exercise's
     English and Polish versions both show up as separate rows.
-  - `byLanguage`: hash `language`, range `createdAt`. This is what makes
+  - `byLocale`: hash `locale`, range `createdAt`. This is what makes
     `/me/exercises` structurally exclude untranslated-for-this-user
     exercises instead of rendering a fallback-language title. Used when the
     **student** list has no category filter.
-  - `byLanguageCategory`: hash `languageCategory` (a computed
-    `` `${language}#${categoryId}` `` field, kept in sync on every
+  - `byLocaleCategory`: hash `localeCategory` (a computed
+    `` `${locale}#${categoryId}` `` field, kept in sync on every
     create/patch), range `createdAt`. Added after this doc was first
     written, once it became clear category filtering is a real, frequently
     hit access pattern for students (the mobile app's category picker) —
     a single `DynamoDB Query` can only key-condition on one GSI's hash key,
-    so once `language` occupies that slot for `/me/exercises`, `categoryId`
+    so once `locale` occupies that slot for `/me/exercises`, `categoryId`
     needed its own composite key to also get a real key condition instead of
     a post-read `FilterExpression`. Used **only** by the student list when a
     category filter is given; admin keeps using plain `byCategory`, since it
@@ -87,7 +96,7 @@ Stage 1, plus one more GSI):
 ### Schema (`packages/core/src/exercises/schemas.ts`)
 
 - `ExerciseItemSchema` drops `translations: Record<language, unknown>`.
-  Instead: a top-level `language: LanguageCodeSchema` field, and the
+  Instead: a top-level `locale: LocaleCodeSchema` field, and the
   translation content (`title`, `description`, plus the exerciseType-specific
   fields — `options`/`solution`/`statements`/`optionsRowFirst`/
   `optionsRowSecond`/`steps`) merge directly onto the item. Mechanically:
@@ -95,7 +104,7 @@ Stage 1, plus one more GSI):
   — reuses the existing per-type locale schemas
   (`SingleChoiceLocaleSchema`, etc.) as-is via zod intersection, rather than
   rewriting the per-type validation. `ExerciseTranslationSchema`'s
-  `languageCode` field becomes the item's `language` field (rename, same
+  `languageCode` field becomes the item's `locale` field (rename, same
   role).
 - `titleSearchable` is derived from this one item's own `title` only — no
   more joining multiple languages' titles together.
@@ -110,7 +119,7 @@ Stage 1, plus one more GSI):
   to default/first-available) is deleted — there's nothing to pick between;
   the item simply has its content.
 - `ExerciseAdminDto`: `translations: ExerciseTranslation[]` becomes a flat
-  `language` + the translation fields directly on the DTO (no array).
+  `locale` + the translation fields directly on the DTO (no array).
 - `toExerciseListItemDto`/`toUserExerciseView`/`toExerciseAdminDto`: read
   fields straight off the item; no translation-resolution step.
 
@@ -128,9 +137,9 @@ corresponding resource to compute.
 
 - `/me/exercises` (`packages/functions/src/handlers/me/exercises.ts`): the
   non-`feedbackStatus` branch queries `Exercises` directly — a category
-  filter key-conditions on `byLanguageCategory` with
+  filter key-conditions on `byLocaleCategory` with
   `` `${lang}#${categoryId}` ``, no category filter key-conditions on
-  `byLanguage` with `language = acceptLanguageFromHeaders(...)`. Either way
+  `byLocale` with `locale = acceptLanguageFromHeaders(...)`. Either way
   it's a direct `QueryCommand` against the real items, no separate index
   table and no follow-up `batchGetExercises()` call (the query result *is*
   the record). `exerciseType`/`difficultyLevel`/`query` stay as a
@@ -145,9 +154,9 @@ corresponding resource to compute.
   filtering): unaffected by this pivot at the schema level, but the
   `languages` Set field it gained in Stage 1 (to let one row represent
   "this exercise has these translations") no longer makes sense once an
-  exercise *is* one language — revert to a single `language` scalar field
+  exercise *is* one language — revert to a single `locale` scalar field
   there too, matching `Exercises`. The `contains(languages, :lang)`
-  `FilterExpression` becomes a plain `language = :lang` clause.
+  `FilterExpression` becomes a plain `locale = :lang` clause.
 
 ### Admin UX
 
@@ -162,11 +171,11 @@ confirmed out of scope.
 
 Stage 1 (implemented, then superseded by this pivot) built:
 
-- A new `ExerciseFilterIndexTable` with primary key `exerciseId`+`language`
-  and GSIs `byLanguage`/`byCategory`/`all` — **revert**: delete this table;
+- A new `ExerciseFilterIndexTable` with primary key `exerciseId`+`locale`
+  and GSIs `byLocale`/`byCategory`/`all` — **revert**: delete this table;
   the same three GSIs move onto `Exercises` directly (see above).
 - `Exercises` losing its own GSIs — **keep the shrink, but it gets them back**:
-  `byCategory`/`all` return, plus the new `byLanguage`.
+  `byCategory`/`all` return, plus the new `byLocale`.
 - `buildExerciseFilterIndexItems()` (derives N index rows from one exercise's
   translations map) — **revert**: deleted, no map to derive rows from.
 - `create`/`patch` using `TransactWriteCommand` to keep exercise +
@@ -181,7 +190,7 @@ Stage 1 (implemented, then superseded by this pivot) built:
 - Admin list de-duplicating query results back to one row per exercise —
   **revert**: not needed, rows are already genuinely distinct exercises.
 - `ExerciseAnswerFilterIndex` gaining a `languages` Set + `contains()` filter
-  — **revert to a single `language` field + equality filter**, per above.
+  — **revert to a single `locale` field + equality filter**, per above.
 - `isConditionFailed()`'s generalization to handle
   `TransactionCanceledException` (`packages/functions/src/handlers/exercises/shared.ts`)
   — **keep**: harmless, backward-compatible, and `users/index.ts`'s patch
@@ -190,31 +199,31 @@ Stage 1 (implemented, then superseded by this pivot) built:
 
 ## Blast radius (current, post-pivot)
 
-- `infra/storage.ts` — delete `exerciseFilterIndexTable`; add `language` +
-  `languageCategory` + `byLanguage` + `byLanguageCategory` back onto
+- `infra/storage.ts` — delete `exerciseFilterIndexTable`; add `locale` +
+  `localeCategory` + `byLocale` + `byLocaleCategory` back onto
   `exercisesTable` alongside the restored `byCategory`/`all`.
 - `infra/api.ts` — remove `exerciseFilterIndexTable` links added in Stage 1.
 - `packages/core/src/exercises/schemas.ts` — the schema rework described
   above (biggest single piece of this change): flatten `ExerciseItemSchema`,
   single-translation request schemas, delete `resolveExerciseTranslation`
   and `buildExerciseFilterIndexItems`, delete the now-unneeded
-  `ExerciseFilterIndexItemSchema`; add the `languageCategory` field and
-  `languageCategoryKey()` helper.
+  `ExerciseFilterIndexItemSchema`; add the `localeCategory` field and
+  `localeCategoryKey()` helper.
 - `packages/core/src/answers/filterIndex.ts` — `languages: string[]` back to
-  a single `language` field.
+  a single `locale` field.
 - `packages/functions/src/handlers/exercises/index.ts` — `create`/`patch`
   back to plain `PutCommand`; `list` back to a direct `Exercises` query;
   `remove` loses its filter-index cleanup step. `create`/`patch` also
-  recompute `languageCategory` whenever `categoryId` (or the translation's
+  recompute `localeCategory` whenever `categoryId` (or the translation's
   language) changes.
 - `packages/functions/src/handlers/exercises/shared.ts` — delete
   `batchGetExercises()` (no longer called anywhere).
 - `packages/functions/src/handlers/me/exercises.ts` — `list`'s
-  non-`feedbackStatus` branch queries `byLanguageCategory` when a category
-  filter is given, `byLanguage` otherwise; `feedbackStatus` branch's
-  language filter becomes `language = :lang` instead of
+  non-`feedbackStatus` branch queries `byLocaleCategory` when a category
+  filter is given, `byLocale` otherwise; `feedbackStatus` branch's
+  language filter becomes `locale = :lang` instead of
   `contains(languages, :lang)`.
-- `packages/functions/src/handlers/me/answer.ts` — write `language` (singular)
+- `packages/functions/src/handlers/me/answer.ts` — write `locale` (singular)
   instead of `languages` into the answer filter index.
 - `packages/web` — admin UI: create/edit forms take one language's content
   per form instead of an array of translations (no "per-language editing
@@ -223,8 +232,14 @@ Stage 1 (implemented, then superseded by this pivot) built:
 
 ## Status
 
-Pivot implemented (2026-12-01/02), including the `byLanguageCategory` GSI
+Pivot implemented (2026-12-01/02), including the `byLocaleCategory` GSI
 and admin web panel update. Known open item: no backfill migration exists
 for any pre-existing exercise rows written under the old translations-map
 schema — not an issue currently (the dev stage's `Exercises` table is
 empty), but needed before a real deploy with existing data.
+
+Field renamed `language` → `locale` (2026-12-02) after hitting a real
+`ValidationException` in prod-shaped testing: `language` is a reserved
+word in DynamoDB's `KeyConditionExpression`/`FilterExpression` grammar.
+`locale` isn't reserved, so this removes the bug class permanently instead
+of papering over it with `ExpressionAttributeNames` aliases everywhere.

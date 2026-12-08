@@ -16,7 +16,7 @@ import { z } from "zod";
 import {
   FileItemSchema,
   toFileDto,
-  type FileCategory,
+  type FileKind,
 } from "@smartmath/core/files";
 import {
   forbidden,
@@ -28,7 +28,7 @@ import { ddb } from "@smartmath/utils/dynamodb";
 import { newId } from "@smartmath/utils/id";
 import { presignedGetUrl, s3 } from "@smartmath/utils/s3";
 
-const UserFileCategorySchema = z.enum(["user", "answer"]);
+const UserFileKindSchema = z.enum(["user", "answer"]);
 
 type Handler = (
   event: APIGatewayProxyEventV2WithJWTAuthorizer,
@@ -43,7 +43,7 @@ const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 interface ParsedUpload {
   fileName: string;
   mimeType: string;
-  category: FileCategory;
+  kind: FileKind;
   body: Buffer;
 }
 
@@ -63,14 +63,14 @@ function parseMultipart(
       limits: { fileSize: MAX_UPLOAD_BYTES, files: 1, fields: 5 },
     });
 
-    let category: string | undefined;
+    let kind: string | undefined;
     let fileName: string | undefined;
     let mimeType: string | undefined;
     const chunks: Buffer[] = [];
     let exceededLimit = false;
 
     busboy.on("field", (name, value) => {
-      if (name === "category") category = value;
+      if (name === "kind") kind = value;
     });
 
     busboy.on("file", (_fieldname, stream, info) => {
@@ -92,11 +92,11 @@ function parseMultipart(
         reject(new Error("Missing file part"));
         return;
       }
-      const parsedCategory = UserFileCategorySchema.safeParse(category);
-      if (!parsedCategory.success) {
+      const parsedKind = UserFileKindSchema.safeParse(kind);
+      if (!parsedKind.success) {
         reject(
           new Error(
-            "Invalid category — user uploads accept only 'user' or 'answer'",
+            "Invalid kind — user uploads accept only 'user' or 'answer'",
           ),
         );
         return;
@@ -104,7 +104,7 @@ function parseMultipart(
       resolve({
         fileName,
         mimeType,
-        category: parsedCategory.data,
+        kind: parsedKind.data,
         body: Buffer.concat(chunks),
       });
     });
@@ -156,7 +156,7 @@ export const upload: Handler = withErrorBoundary(async (event) => {
   const itemParsed = FileItemSchema.safeParse({
     id,
     ownerSub: claims.sub,
-    category: parsed.category,
+    kind: parsed.kind,
     fileName: parsed.fileName,
     mimeType: parsed.mimeType,
     s3Key,

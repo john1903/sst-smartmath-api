@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  LanguageCode,
+  LocaleCode,
   pickTranslation,
   TranslationsSchema,
 } from "../../i18n/language";
@@ -18,7 +18,7 @@ export const CategorySchema = z.object({
 export interface CategoryItem extends z.infer<typeof CategoryItemSchema> {}
 export interface Category extends z.infer<typeof CategorySchema> {}
 
-export function toCategoryDto(item: CategoryItem, lang: LanguageCode): Category {
+export function toCategoryDto(item: CategoryItem, lang: LocaleCode): Category {
   return {
     id: item.id,
     name: pickTranslation(item.translations, lang),

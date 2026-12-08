@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { DifficultyLevelSchema, ExerciseTypeSchema } from "../exercises/schemas";
-import { LanguageCodeSchema } from "../i18n/language";
+import { LocaleCodeSchema } from "../i18n/language";
 import { FeedbackStatusSchema } from "./schemas";
 
 const IdString = z.string().min(1).max(128);
@@ -13,7 +13,7 @@ export const ExerciseAnswerFilterIndexItemSchema = z.object({
   exerciseType: ExerciseTypeSchema,
   difficultyLevel: DifficultyLevelSchema,
   titleSearchable: z.string(),
-  language: LanguageCodeSchema,
+  locale: LocaleCodeSchema,
 });
 export interface ExerciseAnswerFilterIndexItem
   extends z.infer<typeof ExerciseAnswerFilterIndexItemSchema> {}

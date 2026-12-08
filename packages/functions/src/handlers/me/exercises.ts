@@ -15,7 +15,7 @@ import {
   DifficultyLevelSchema,
   ExerciseItemSchema,
   ExerciseTypeSchema,
-  languageCategoryKey,
+  localeCategoryKey,
   toExerciseListItemDto,
   toUserExerciseView,
   type ExerciseItem,
@@ -115,8 +115,8 @@ export const list: Handler = withErrorBoundary(async (event) => {
       exerciseType,
       difficultyLevel,
     });
-    const languageExpr = "language = :lang";
-    const expr = filter.expr ? `${filter.expr} AND ${languageExpr}` : languageExpr;
+    const localeExpr = "locale = :lang";
+    const expr = filter.expr ? `${filter.expr} AND ${localeExpr}` : localeExpr;
     let res;
     try {
       res = await ddb.send(
@@ -176,11 +176,11 @@ export const list: Handler = withErrorBoundary(async (event) => {
       categoryId
         ? new QueryCommand({
             TableName: Resource.Exercises.name,
-            IndexName: "byLanguageCategory",
-            KeyConditionExpression: "languageCategory = :lc",
+            IndexName: "byLocaleCategory",
+            KeyConditionExpression: "localeCategory = :lc",
             FilterExpression: filter.expr,
             ExpressionAttributeValues: {
-              ":lc": languageCategoryKey(lang, categoryId),
+              ":lc": localeCategoryKey(lang, categoryId),
               ...filter.values,
             },
             Limit: limit,
@@ -189,8 +189,8 @@ export const list: Handler = withErrorBoundary(async (event) => {
           })
         : new QueryCommand({
             TableName: Resource.Exercises.name,
-            IndexName: "byLanguage",
-            KeyConditionExpression: "language = :lang",
+            IndexName: "byLocale",
+            KeyConditionExpression: "locale = :lang",
             FilterExpression: filter.expr,
             ExpressionAttributeValues: { ":lang": lang, ...filter.values },
             Limit: limit,

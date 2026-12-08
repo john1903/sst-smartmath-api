@@ -10,7 +10,7 @@ export type ExerciseType =
 export type DifficultyLevel = "easy" | "medium" | "hard";
 
 export interface ExerciseLocaleBase {
-  language: string;
+  locale: string;
   title: string;
   description: string;
 }
@@ -48,7 +48,7 @@ export interface ListExercisesParams {
 const API_URL = (import.meta.env.VITE_API_URL as string).replace(/\/+$/, "");
 
 export interface CreateExerciseTranslation {
-  language: string;
+  locale: string;
   title: string;
   description: string;
   [k: string]: unknown;

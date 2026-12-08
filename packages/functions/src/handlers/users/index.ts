@@ -108,7 +108,7 @@ export const patch: Handler = withErrorBoundary(async (event) => {
     if (
       !fileParsed?.success ||
       fileParsed.data.ownerSub !== sub ||
-      fileParsed.data.category !== "user"
+      fileParsed.data.kind !== "user"
     ) {
       return problem({
         status: 400,
@@ -160,8 +160,8 @@ export const patch: Handler = withErrorBoundary(async (event) => {
         ConditionCheck: {
           TableName: Resource.Files.name,
           Key: { id: nextAvatar.id },
-          ConditionExpression: "attribute_exists(id) AND ownerSub = :sub AND category = :cat",
-          ExpressionAttributeValues: { ":sub": sub, ":cat": "user" },
+          ConditionExpression: "attribute_exists(id) AND ownerSub = :sub AND kind = :kind",
+          ExpressionAttributeValues: { ":sub": sub, ":kind": "user" },
         },
       },
     });
